@@ -2,6 +2,7 @@ import json
 import logging
 from contextlib import nullcontext
 from datetime import timedelta
+from math import ceil
 
 from django.conf import settings
 from django.db import transaction
@@ -708,14 +709,29 @@ def _iso(dt):
     return dt.isoformat() if dt else None
 
 
-def _seconds_left(target_dt):
-    if not target_dt:
-        return 0
-    return max(int((target_dt - timezone.now()).total_seconds()), 0)
+def _initial_retake_deadline(config, started_at):
+    if (config.metadata_json or {}).get('retake_cooldown_base') == 'started_at':
+        return started_at + timedelta(seconds=config.cooldown_seconds)
+    return None
+
+
+def _effective_retake_deadline(session, now):
+    deadline = session.reset_available_at or _reset_available_at_from_quiz_expiry(session)
+    # Let timeout submission finish before clearing its answers.
+    start_based_deadline = session.started_at + timedelta(seconds=session.cooldown_seconds)
+    if session.reset_available_at == start_based_deadline and _session_allows_auto_submit_grace(session, now):
+        grace_base = session.auto_submitted_at or session.expires_at
+        return max(deadline, grace_base + timedelta(seconds=_auto_submit_grace_seconds()))
+    return deadline
+
+
+def _assert_current_attempt(session, expected_id):
+    if expected_id is not None and (session is None or str(session.pk) != str(expected_id)):
+        raise UnitResetError('Lượt làm bài đã thay đổi. Hãy tải lại bài.', 'QUIZ_ATTEMPT_CHANGED', 409)
 
 
 def _reset_available_at_from_quiz_expiry(session, fallback_now=None):
-    """Return the canonical retake time for a timed quiz attempt.
+    """Return the default boundary for attempts with expiry-based cooldown.
 
     The retake cooldown is configured on UnitQuizTimerConfig / UnitQuizSession.
     Its base time must be the planned quiz expiry, not the later server lock
@@ -727,7 +743,7 @@ def _reset_available_at_from_quiz_expiry(session, fallback_now=None):
 
 
 def _set_reset_available_at_from_expiry(session, fallback_now=None):
-    """Set reset_available_at from expires_at + cooldown if it is missing.
+    """Fill the legacy expiry-based deadline if no deadline was set at start.
 
     Do not overwrite an existing value because earlier timeout/status handling may
     already have committed the correct canonical cooldown boundary.
@@ -776,7 +792,7 @@ def _session_allows_auto_submit_grace(session, now=None):
         grace_base = session.auto_submitted_at or session.expires_at
         if not grace_base:
             return False
-        return now <= grace_base + timedelta(seconds=grace_seconds)
+        return now < grace_base + timedelta(seconds=grace_seconds)
 
     if session.status != UnitQuizSession.STATUS_EXPIRED:
         return False
@@ -784,7 +800,7 @@ def _session_allows_auto_submit_grace(session, now=None):
     grace_base = session.auto_submitted_at or session.expires_at
     if not grace_base:
         return False
-    return now <= grace_base + timedelta(seconds=grace_seconds)
+    return now < grace_base + timedelta(seconds=grace_seconds)
 
 
 def _serialize_timer_config(config):
@@ -810,12 +826,13 @@ def _serialize_timer_config(config):
 def _serialize_quiz_session(session, config=None):
     now = timezone.now()
     config = config or session.config
-    remaining_seconds = max(int((session.expires_at - now).total_seconds()), 0)
-    reset_wait_seconds = _seconds_left(session.reset_available_at)
+    remaining_seconds = max(ceil((session.expires_at - now).total_seconds()), 0)
+    deadline = _effective_retake_deadline(session, now)
+    reset_wait_seconds = max(ceil((deadline - now).total_seconds()), 0)
     status = session.status
     if status == UnitQuizSession.STATUS_ACTIVE and remaining_seconds <= 0:
         status = UnitQuizSession.STATUS_EXPIRED
-    if status == UnitQuizSession.STATUS_EXPIRED and session.reset_available_at and now >= session.reset_available_at:
+    if status == UnitQuizSession.STATUS_EXPIRED and now >= deadline:
         status = UnitQuizSession.STATUS_RESET_READY
     return {
         'id': session.id,
@@ -833,10 +850,10 @@ def _serialize_quiz_session(session, config=None):
         'remaining_seconds': remaining_seconds,
         'auto_submitted_at': _iso(session.auto_submitted_at),
         'locked_at': _iso(session.locked_at),
-        'reset_available_at': _iso(session.reset_available_at),
+        'reset_available_at': _iso(deadline),
         'reset_wait_seconds': reset_wait_seconds,
         'server_now': _iso(now),
-        'can_reset': status == UnitQuizSession.STATUS_RESET_READY or (session.reset_available_at and now >= session.reset_available_at),
+        'can_reset': now >= deadline,
         'auto_submit_grace_seconds': _auto_submit_grace_seconds(),
         'auto_submit_grace_active': _session_allows_auto_submit_grace(session, now),
         'auto_submit_on_timeout': True,
@@ -985,8 +1002,6 @@ def _update_expired_session(session):
     now = timezone.now()
     if session.status == UnitQuizSession.STATUS_ACTIVE and now >= session.expires_at:
         session.status = UnitQuizSession.STATUS_EXPIRED
-        # Cooldown is defined by quiz config and starts from the scheduled
-        # quiz expiry, not from the later lock/status request timestamp.
         _set_reset_available_at_from_expiry(session, fallback_now=now)
         session.save(update_fields=['status', 'reset_available_at', 'updated_at'])
     if session.status == UnitQuizSession.STATUS_SUBMITTING and not _session_allows_auto_submit_grace(session, now):
@@ -996,12 +1011,9 @@ def _update_expired_session(session):
         session.status = UnitQuizSession.STATUS_EXPIRED
         if not session.locked_at:
             session.locked_at = now
-        # Even when a stuck SUBMITTING session is finalized after the grace
-        # window, the retake clock remains expires_at + cooldown_seconds. Do not
-        # add grace/lock delay to the learner's cooldown.
         _set_reset_available_at_from_expiry(session, fallback_now=now)
         session.save(update_fields=['status', 'locked_at', 'reset_available_at', 'updated_at'])
-    if session.status == UnitQuizSession.STATUS_EXPIRED and session.reset_available_at and now >= session.reset_available_at:
+    if session.status == UnitQuizSession.STATUS_EXPIRED and now >= _effective_retake_deadline(session, now):
         session.status = UnitQuizSession.STATUS_RESET_READY
         session.save(update_fields=['status', 'updated_at'])
     return session
@@ -1069,6 +1081,7 @@ def start_quiz_session_for_current_user(request, course_id, unit_usage_key):
             cooldown_seconds=config.cooldown_seconds,
             started_at=now,
             expires_at=now + timedelta(seconds=config.duration_seconds),
+            reset_available_at=_initial_retake_deadline(config, now),
             status=UnitQuizSession.STATUS_ACTIVE,
             last_ip=get_client_ip(request),
             last_user_agent=(request.META.get('HTTP_USER_AGENT', '') or '')[:2000],
@@ -1089,6 +1102,9 @@ def timeout_quiz_session_for_current_user(request, course_id, unit_usage_key, pa
         session = UnitQuizSession.objects.select_for_update().filter(user=request.user, config=config).order_by('-attempt_no', '-created_at').first()
         if not session:
             raise UnitResetError('Chưa có lượt làm quiz để timeout.', 'QUIZ_SESSION_NOT_STARTED', 400)
+        _assert_current_attempt(session, (payload or {}).get('session_id'))
+        if now < session.expires_at:
+            raise UnitResetError('Lượt làm bài hiện tại vẫn còn thời gian.', 'QUIZ_NOT_EXPIRED', 409)
         if session.status not in (UnitQuizSession.STATUS_ACTIVE, UnitQuizSession.STATUS_SUBMITTING):
             # Race-safe path: if status polling marked the attempt EXPIRED just
             # before the browser could call /timeout, reopen it briefly as
@@ -1099,8 +1115,6 @@ def timeout_quiz_session_for_current_user(request, course_id, unit_usage_key, pa
                 return data
         session.status = UnitQuizSession.STATUS_SUBMITTING
         session.auto_submitted_at = session.auto_submitted_at or now
-        # Chốt thời điểm được làm lại ngay khi timeout, lấy từ quiz expiry +
-        # cooldown config. Không lấy từ lock time để tránh cộng thêm grace delay.
         _set_reset_available_at_from_expiry(session, fallback_now=now)
         session.timeout_payload = payload or {}
         session.last_ip = get_client_ip(request)
@@ -1121,6 +1135,9 @@ def lock_quiz_session_for_current_user(request, course_id, unit_usage_key, paylo
         session = UnitQuizSession.objects.select_for_update().filter(user=request.user, config=config).order_by('-attempt_no', '-created_at').first()
         if not session:
             raise UnitResetError('Chưa có lượt làm quiz để khóa.', 'QUIZ_SESSION_NOT_STARTED', 400)
+        _assert_current_attempt(session, (payload or {}).get('session_id'))
+        if now < session.expires_at:
+            raise UnitResetError('Lượt làm bài hiện tại vẫn còn thời gian.', 'QUIZ_NOT_EXPIRED', 409)
 
         # v0.4.13 policy: keep v0.4.12 all-at-once auto-submit, but never finalize-lock the
         # attempt from this endpoint. This avoids the race where /lock arrives
@@ -1129,7 +1146,7 @@ def lock_quiz_session_for_current_user(request, course_id, unit_usage_key, paylo
         merged.update(payload or {})
         merged['lock_call_skipped_no_lock_policy'] = True
         merged['lock_call_skipped_at'] = _iso(now)
-        merged['cooldown_base'] = 'expires_at'
+        merged['cooldown_base'] = (config.metadata_json or {}).get('retake_cooldown_base', 'expires_at')
         session.timeout_payload = merged
         # After v0.4.15 API auto-submit finishes, it is safe to close the
         # SUBMITTING grace window. We still do not depend on DOM button state or
@@ -1161,14 +1178,14 @@ def lock_quiz_session_for_current_user(request, course_id, unit_usage_key, paylo
     return data
 
 
-def reset_quiz_session_for_current_user(request, course_id, unit_usage_key):
+def reset_quiz_session_for_current_user(request, course_id, unit_usage_key, expected_session_id=None):
     course_key, unit_key = parse_keys(course_id, unit_usage_key)
     assert_user_can_reset(request, course_key)
-    return _reset_quiz_session_attempt(request, course_key, unit_key)
+    return _reset_quiz_session_attempt(request, course_key, unit_key, expected_session_id)
 
 
 @transaction.atomic
-def _reset_quiz_session_attempt(request, course_key, unit_key):
+def _reset_quiz_session_attempt(request, course_key, unit_key, expected_session_id):
     # Serialize with generic Unit resets and session start, including the case
     # where no timer session exists yet. Keep reset + new session in one commit.
     UnitResetControl.objects.select_for_update().get_or_create(
@@ -1179,22 +1196,16 @@ def _reset_quiz_session_attempt(request, course_key, unit_key):
     latest = _latest_quiz_session(request.user, config, for_update=True)
     now = timezone.now()
 
+    _assert_current_attempt(latest, expected_session_id)
     if latest:
         latest = _update_expired_session(latest)
-        if latest.status in (UnitQuizSession.STATUS_ACTIVE, UnitQuizSession.STATUS_SUBMITTING):
-            next_allowed = latest.reset_available_at or _reset_available_at_from_quiz_expiry(latest, fallback_now=now)
-            wait = max(int((next_allowed - now).total_seconds()), 0)
-            if wait > 0:
-                raise ResetCooldownError(wait, next_allowed, latest.attempt_no, latest.cooldown_seconds)
-            # Race-safe cleanup: if the browser/user asks to reset exactly at the
-            # cooldown boundary, do not return the confusing "chờ 0 giây" error.
-            # Mark the old attempt reset-ready and continue with the reset below.
+        next_allowed = _effective_retake_deadline(latest, now)
+        if now < next_allowed:
+            wait = ceil((next_allowed - now).total_seconds())
+            raise ResetCooldownError(wait, next_allowed, latest.attempt_no, latest.cooldown_seconds)
+        if latest.status == UnitQuizSession.STATUS_ACTIVE:
             latest.status = UnitQuizSession.STATUS_RESET_READY
-            latest.reset_available_at = latest.reset_available_at or now
-            latest.save(update_fields=['status', 'reset_available_at', 'updated_at'])
-        if latest.reset_available_at and now < latest.reset_available_at:
-            wait = max(int((latest.reset_available_at - now).total_seconds()), 1)
-            raise ResetCooldownError(wait, latest.reset_available_at, latest.attempt_no, latest.cooldown_seconds)
+            latest.save(update_fields=['status', 'updated_at'])
 
     reset_result = reset_unit_for_current_user(
         request,
@@ -1228,6 +1239,7 @@ def _reset_quiz_session_attempt(request, course_key, unit_key):
         cooldown_seconds=config.cooldown_seconds,
         started_at=now,
         expires_at=now + timedelta(seconds=config.duration_seconds),
+        reset_available_at=_initial_retake_deadline(config, now),
         status=UnitQuizSession.STATUS_ACTIVE,
         last_ip=get_client_ip(request),
         last_user_agent=(request.META.get('HTTP_USER_AGENT', '') or '')[:2000],

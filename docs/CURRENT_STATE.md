@@ -12,6 +12,12 @@ Source snapshot, không tự cập nhật theo catalog và không xác nhận de
 | Unit Reset schema | [0003 reconciliation](../openedx_unit_reset/openedx_unit_reset/migrations/0003_unitresetgradereconciliation.py) | Chưa kiểm tra migration DB production trong đợt tổng hợp docs |
 | UI build baseline theo guide | Tutor `21.0.9`, Tutor MFE `21.0.2`, Indigo `21.2.1`, `release/ulmo.4` | Baseline tài liệu, không phải kiểm kê runtime vừa chạy |
 
+## Làm lại Quiz tự luyện từ đầu lượt · 11/12/2026
+
+Baseline `320efc7a`. Khi tạo Quiz có timer ở Dash CMS, giảng viên đặt số phút chờ N (mặc định 3, cho phép 0). Dash gửi `retake_cooldown_base=started_at` đến LMS. Mỗi lượt mới lưu mốc làm lại riêng. Ví dụ quiz 15 phút bắt đầu 10:00 mở làm lại lúc 10:03. Bấm xác nhận sẽ reset Unit và tạo lượt mới. Nếu tiếp tục làm thì timer và tự nộp khi hết giờ vẫn hoạt động. Final test và cấu hình cũ thiếu khóa này dùng mốc hết giờ.
+
+Đã kiểm tra 39 ca Unit Reset (Django/SQLite và kiểm tra mã), biên 179,999/180 giây của nút Làm lại, đồng hồ máy khách lệch 5 phút và validation 0–10080 phút. Chưa chạy được bộ kiểm thử khóa dòng PostgreSQL do môi trường chặn socket. Chưa UAT trên Open edX hoặc triển khai production. Rollout plugin Unit Reset và Learning MFE trước frontend/backend/worker Dash CMS. Không cần migration.
+
 ## Cập nhật quy trình — 16/10/2026 (Asia/Ho_Chi_Minh)
 
 Nguồn đọc trước thay đổi docs này: [`d1be98a171883ace245def277dcbe3d15cef03eb`](https://github.com/thaipro23/CMS-FPT/commit/d1be98a171883ace245def277dcbe3d15cef03eb).

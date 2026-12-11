@@ -193,6 +193,77 @@ class ResetRuntimeTests(unittest.TestCase):
         self.assertTrue(SavedModule.objects.filter(module_state_key=self.bank, grade=8).exists())
         self.assertTrue(SavedModule.objects.filter(module_state_key=self.selected).exists())
 
+    def start_practice_quiz(self, cooldown=180, metadata=None):
+        UnitQuizTimerConfig.objects.create(
+            course_id=str(COURSE), unit_usage_key=str(self.unit), duration_seconds=900,
+            cooldown_seconds=cooldown,
+            metadata_json={'retake_cooldown_base': 'started_at'} if metadata is None else metadata,
+        )
+        return services.start_quiz_session_for_current_user(self.request, str(COURSE), str(self.unit))
+
+    def test_early_retake_boundary_refresh_and_duplicate_reset(self):
+        start = timezone.now()
+        args = (self.request, str(COURSE), str(self.unit))
+        with patch.object(timezone, 'now', return_value=start):
+            first = self.start_practice_quiz()
+        deadline = start + timedelta(minutes=3)
+        self.assertEqual(first['reset_available_at'], deadline.isoformat())
+        with patch.object(timezone, 'now', return_value=deadline - timedelta(microseconds=1)):
+            refreshed = services.start_quiz_session_for_current_user(*args)
+            self.assertEqual(refreshed['id'], first['id'])
+            self.assertEqual(refreshed['reset_wait_seconds'], 1)
+            with self.assertRaises(services.ResetCooldownError) as err:
+                services.reset_quiz_session_for_current_user(*args, expected_session_id=first['id'])
+            self.assertEqual(err.exception.wait_seconds, 1)
+            self.assertEqual(self.reset_calls, [])
+        with patch.object(timezone, 'now', return_value=deadline):
+            status = services.get_quiz_session_status_for_current_user(*args)
+            self.assertTrue(status['can_reset'])
+            self.assertEqual(status['status'], 'ACTIVE')
+            self.assertEqual(status['remaining_seconds'], 720)
+            second = services.reset_quiz_session_for_current_user(*args, expected_session_id=first['id'])
+            self.assertEqual(second['attempt_no'], 2)
+            self.assertEqual(second['remaining_seconds'], 900)
+            self.assertEqual(second['reset_wait_seconds'], 180)
+            for action in (
+                lambda: services.reset_quiz_session_for_current_user(*args, expected_session_id=first['id']),
+                lambda: services.timeout_quiz_session_for_current_user(*args, payload={'session_id': first['id']}),
+                lambda: services.lock_quiz_session_for_current_user(*args, payload={'session_id': first['id']}),
+            ):
+                with self.assertRaises(services.UnitResetError) as err:
+                    action()
+                self.assertEqual(err.exception.code, 'QUIZ_ATTEMPT_CHANGED')
+            self.assertEqual(self.reset_calls, [self.selected])
+
+    def test_practice_deadline_can_be_zero_or_longer_than_duration(self):
+        for delay in (0, 1200):
+            with self.subTest(delay=delay):
+                UnitQuizTimerConfig.objects.all().delete()
+                data = self.start_practice_quiz(cooldown=delay)
+                self.assertEqual(data['reset_wait_seconds'], delay)
+                self.assertEqual(data['can_reset'], delay == 0)
+
+    def test_expiry_based_config_keeps_full_duration_plus_wait(self):
+        data = self.start_practice_quiz(metadata={})
+        self.assertFalse(data['can_reset'])
+        self.assertEqual(data['reset_wait_seconds'], 1080)
+
+    def test_expiry_allows_auto_submit_to_finish_before_early_retake(self):
+        args = (self.request, str(COURSE), str(self.unit))
+        now = timezone.now()
+        with patch.object(timezone, 'now', return_value=now):
+            session = self.start_practice_quiz()
+        with patch.object(timezone, 'now', return_value=now + timedelta(minutes=15)):
+            status = services.get_quiz_session_status_for_current_user(*args)
+            self.assertFalse(status['can_reset'])
+            services.timeout_quiz_session_for_current_user(*args, payload={'session_id': session['id']})
+            with self.assertRaises(services.ResetCooldownError):
+                services.reset_quiz_session_for_current_user(*args)
+            services.lock_quiz_session_for_current_user(
+                *args, payload={'session_id': session['id'], 'auto_submit_done': True},
+            )
+            self.assertTrue(services.get_quiz_session_status_for_current_user(*args)['can_reset'])
+
     def test_new_timer_failure_rolls_back_reset_and_sends_no_grade_task(self):
         config = UnitQuizTimerConfig.objects.create(course_id=str(COURSE), unit_usage_key=str(self.unit), cooldown_seconds=0)
         UnitQuizSession.objects.create(user=self.user, config=config, course_id=str(COURSE), unit_usage_key=str(self.unit),

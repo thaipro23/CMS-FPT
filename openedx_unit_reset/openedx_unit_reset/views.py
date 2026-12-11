@@ -156,7 +156,7 @@ def reset_unit_attempt(request):
 
     try:
         if get_timer_config_or_none(course_id, unit_usage_key):
-            result = reset_quiz_session_for_current_user(request, course_id, unit_usage_key)
+            result = reset_quiz_session_for_current_user(request, course_id, unit_usage_key, expected_session_id=payload.get('session_id'))
         else:
             result = reset_unit_for_current_user(request, course_id, unit_usage_key)
         return JsonResponse(result, status=200)
@@ -305,7 +305,7 @@ def quiz_session_reset(request):
     if error:
         return error
     try:
-        return JsonResponse(reset_quiz_session_for_current_user(request, course_id, unit_usage_key), status=200)
+        return JsonResponse(reset_quiz_session_for_current_user(request, course_id, unit_usage_key, expected_session_id=payload.get('session_id')), status=200)
     except Exception as exc:
         return _quiz_error_response(exc)
 
