@@ -67,7 +67,10 @@ jobs:
       - name: Install standalone Unit Reset test dependencies
         run: |
           python -m pip install --disable-pip-version-check \
-            'Django>=5.2.20,<5.3' 'celery>=5.3,<6' 'edx-opaque-keys>=2.13,<4'
+            'Django>=5.2.20,<5.3' 'celery>=5.3,<6' 'edx-opaque-keys>=2.13,<4' 'lxml>=5,<7' 'pytest>=8,<10'
+
+      - name: Validate persisted quiz events and per-attempt metadata
+        run: PYTHONPATH=openedx_unit_reset python -m pytest -q -c /dev/null --confcutdir=openedx_unit_reset/tests openedx_unit_reset/tests/analytics
 
       - name: Validate FPT UI source and fixtures
         run: bash scripts/fpt-ui-validate-static.sh

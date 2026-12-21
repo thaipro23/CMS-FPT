@@ -9,11 +9,24 @@ Trạng thái hiện tại là nhánh thử nghiệm. Chưa có bằng chứng v
 | CMS-FPT | Tích hợp từ `fpt-indigo-ui` tại `320efc7ae18dec68ec50f754bd04935e81d7fc58`, mốc cũ Ulmo.4 |
 | Open edX | [release/verawood tại af61671aa4](https://github.com/openedx/openedx-platform/commit/af61671aa41e3f4365be9b1121433ed32a9a4c04) gồm các bản vá công bố [15–16/12](https://discuss.openedx.org/t/open-edx-developer-week-in-review-dec-10-16-2026/20446) |
 | Tutor / MFE / Indigo | 22.0.5 / 22.1.2 / 22.1.0, common và Authn dùng release/verawood.2 |
-| Learning | [a2ed8e674](https://github.com/thaipro23/frontend-app-learning/commit/a2ed8e6746ac0b4a103f922b935c64692dd8902a) từ openedx/frontend-app-learning `43cccb0559e973d52bb9d820b7acf687c64c97cc` và bốn tệp Unit Reset của nhánh mfe-unit-reset-runtime-clean |
-| Unit Reset | 0.4.19.post1, giữ thao tác trên lượt đã chọn, thêm tối đa một lần lấy lại khóa trên PostgreSQL khi giao dịch ngoài cùng gặp xung đột trước khi reset. Không thêm migration riêng |
+| Learning | [30e007e830](https://github.com/thaipro23/frontend-app-learning/commit/30e007e8308300c89ec5d368e6c3bbafc33f3626) từ openedx/frontend-app-learning `43cccb0559e973d52bb9d820b7acf687c64c97cc` với giao diện Verawood và Unit Reset theo từng lượt |
+| Unit Reset | 0.4.20, giữ thao tác trên lượt đã chọn, thêm tối đa một lần lấy lại khóa trên PostgreSQL khi giao dịch ngoài cùng gặp xung đột trước khi reset. Không thêm migration riêng |
 | Connector | 0.1.19, giữ chế độ quan sát ItemBank và chuyển tiếp cờ phát sự kiện khi reset đệ quy |
 
-Hai nhánh tính năng làm lại Quiz từ đầu và điều chỉnh điểm đạt tuyệt đối chưa nằm trong nhánh tích hợp này. Kiểm kê các thay đổi đang chạy trước khi thay image. Nếu đang dùng tính năng riêng, tích hợp và chạy lại UAT trước khi triển khai.
+## Learning và làm lại Quiz
+
+Dùng cùng nhánh `upgrade/verawood-fpt-20261221` ở CMS-FPT, frontend-app-learning và [CMS-AI](https://github.com/thaipro23/CMS-AI/tree/upgrade/verawood-fpt-20261221). Cài plugin Unit Reset từ CMS-FPT. Hai script chuẩn bị Tutor kiểm tra cây Learning `1657d0ce962fff5931170518d98af4d7337858a1`. Khi triển khai UAT, cập nhật LMS, Studio và worker Open edX trước, tiếp theo MFE, cuối cùng backend, worker và giao diện Dash-CMS. Không cần migration riêng cho chức năng này. Quy trình nâng core Open edX vẫn cần bước nâng dữ liệu bên dưới.
+
+| Khu vực | Đối chiếu và kiểm tra trên UAT |
+|---|---|
+| Header và footer | Giữ logo và menu Indigo, kiểm tra chỉ có một huy hiệu hiện diện trước menu người dùng và một footer FPT. Đã đối chiếu slot trong frontend-component-header 8.2.1 và footer 14.9.5 với cấu hình Tutor. |
+| Trang học | Giữ sidebar, điều hướng, tiêu đề của Verawood. Chuyển sáng/tối, mở bài và thay đổi chiều cao iframe sau phản hồi. Video và HTML không có timer phải ẩn nút làm lại. |
+| Quiz tự luyện | Tạo bài 15 phút, chờ 3 phút. Ở 02:59 nút bị khóa. Đúng 03:00 còn 12 phút, xác nhận làm lại chỉ xóa câu trả lời trong Unit đó, chọn lại câu và bắt đầu lượt 2 đủ 15 phút. Đặt 0 cho phép làm lại ngay. |
+| Final Test và cấu hình cũ | Mặc định tính thời gian chờ từ khi hết giờ. Giữ mốc của lượt đang chạy. Mỗi Quiz cũ muốn bật sớm cần kiểm tra đúng course và Unit trong Django Admin, giữ các khóa metadata hiện có rồi bổ sung `assessment_type=quiz`, `retake_cooldown_base=started_at` vào `UnitQuizTimerConfig.metadata_json` và đặt `cooldown_seconds` cho lượt mới. |
+| Đồng thời và hết giờ | Thử hai tab, F5, mạng chậm. Chỉ tab nhận quyền tự nộp gửi đáp án. Xác nhận cấu hình `AI_QUIZ_RUNTIME_ALLOWED_ORIGINS` chứa chính xác origin MFE của môi trường. Kiểm tra điểm của các Unit khác và hàng đợi tính lại điểm. |
+| Log học tập | Kiểm tra tracking.log có sự kiện server với `unit_reset_nonce=quiz-session:<id>` và `started_at` cùng mã khi F5, mã mới khi reset thành công. Xác minh `problem_check` có phiên bản nội dung và mã câu nếu CAPA cung cấp định nghĩa. Có thể tắt phần bổ sung bằng `UNIT_RESET_QUIZ_ANALYTICS_ENABLED=False`. |
+
+Đã chạy thử component trong Chromium với API mô phỏng và mã iframe từ plugin, kiểm thử Django độc lập, kiểm tra các slot và render Tutor. Cần thử lại với dữ liệu mẫu trên LMS và image thật. Thay đổi quy tắc đạt tuyệt đối của nhánh `feat/global-perfect-pass-ulmo4-20261021` tách riêng khỏi thay đổi Learning.
 
 ## Kiểm kê chỉ đọc
 

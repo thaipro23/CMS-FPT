@@ -163,7 +163,7 @@ if [ "$SKIP_LEARNING_GUARD" != "1" ]; then
   LEARNING_REPO_REAL="$(readlink -f "$LEARNING_REPO")"
   LEARNING_CURRENT_BRANCH="$(git -C "$LEARNING_REPO" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
   [ "$LEARNING_CURRENT_BRANCH" = "$LEARNING_BRANCH" ] || fail "Learning repo must be on '$LEARNING_BRANCH', found '${LEARNING_CURRENT_BRANCH:-unknown}'"
-  [ "$(git -C "$LEARNING_REPO" rev-parse 'HEAD^{tree}')" = "1fc8ad8b2bde99316e673c90a20726757aa3dcd9" ] || fail "Use the reviewed Verawood Learning tree with Unit Reset (a2ed8e6746)"
+  [ "$(git -C "$LEARNING_REPO" rev-parse 'HEAD^{tree}')" = "1657d0ce962fff5931170518d98af4d7337858a1" ] || fail "Use the reviewed Verawood Learning tree with Unit Reset (30e007e830)"
   if ! git -C "$LEARNING_REPO" diff --quiet || ! git -C "$LEARNING_REPO" diff --cached --quiet; then
     fail "Learning repo has tracked local modifications. Commit/stash them before rebuilding the shared MFE image."
   fi

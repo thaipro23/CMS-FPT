@@ -1,5 +1,7 @@
 # CMS-FPT — bản đồ mã nguồn
 
+[Learning và làm lại Quiz](docs/VERAWOOD_FPT.md#learning-và-làm-lại-quiz) · [timer](openedx_unit_reset/openedx_unit_reset/services.py) · [iframe và API](openedx_unit_reset/openedx_unit_reset/views.py) · [log](openedx_unit_reset/openedx_unit_reset/analytics.py) · [Studio](openedx_connector_plugin/openedx_ai_connector/studio.py)
+
 [Nâng cấp Verawood](docs/VERAWOOD_FPT.md) · [chuẩn bị môi trường build](scripts/fpt-verawood-upgrade.sh) · [kiểm tra mount, FEID, Learning](scripts/fpt-ui-setup.sh)
 
 Rà soát tại `c68efc2fcbae18eb1f7266a0fdcfee263d693496` (15/10/2026).

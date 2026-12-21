@@ -156,7 +156,10 @@ def reset_unit_attempt(request):
 
     try:
         if get_timer_config_or_none(course_id, unit_usage_key):
-            result = reset_quiz_session_for_current_user(request, course_id, unit_usage_key)
+            result = reset_quiz_session_for_current_user(request, course_id, unit_usage_key, expected_session_id=payload.get('session_id'))
+            if getattr(settings, 'UNIT_RESET_QUIZ_ANALYTICS_ENABLED', True):
+                from .analytics import emit_quiz_session_start
+                emit_quiz_session_start(result, reset=True)
         else:
             result = reset_unit_for_current_user(request, course_id, unit_usage_key)
         return JsonResponse(result, status=200)
@@ -266,7 +269,11 @@ def quiz_session_start(request):
     if error:
         return error
     try:
-        return JsonResponse(start_quiz_session_for_current_user(request, course_id, unit_usage_key), status=200)
+        result = start_quiz_session_for_current_user(request, course_id, unit_usage_key)
+        if getattr(settings, 'UNIT_RESET_QUIZ_ANALYTICS_ENABLED', True):
+            from .analytics import emit_quiz_session_start
+            emit_quiz_session_start(result)
+        return JsonResponse(result, status=200)
     except Exception as exc:
         return _quiz_error_response(exc)
 
@@ -305,7 +312,11 @@ def quiz_session_reset(request):
     if error:
         return error
     try:
-        return JsonResponse(reset_quiz_session_for_current_user(request, course_id, unit_usage_key), status=200)
+        result = reset_quiz_session_for_current_user(request, course_id, unit_usage_key, expected_session_id=payload.get('session_id'))
+        if getattr(settings, 'UNIT_RESET_QUIZ_ANALYTICS_ENABLED', True):
+            from .analytics import emit_quiz_session_start
+            emit_quiz_session_start(result, reset=True)
+        return JsonResponse(result, status=200)
     except Exception as exc:
         return _quiz_error_response(exc)
 
@@ -521,7 +532,7 @@ def quiz_session_runtime_js(request):
   }
 
   window.addEventListener('message', function(event){
-    if (!event.data) return;
+    if (event.source !== window.parent || !aiAllowedOrigin(event.origin) || !event.data) return;
     if (event.data.type === 'AI_MFE_THEME_SYNC') {
       applyHostTheme(event.data);
       return;
@@ -733,20 +744,18 @@ def quiz_session_runtime_js(request):
   }
 
   function aiAllowedOrigin(origin){
-    if (!origin) return false;
+    if (!origin || origin === 'null') return false;
     if (origin === window.location.origin) return true;
+    var allowed = __QUIZ_PARENT_ORIGINS__;
+    if (allowed.length) return allowed.indexOf(origin) !== -1;
     try {
-      var url = new URL(origin);
-      var host = (url.hostname || '').toLowerCase();
-      var selfHost = (window.location.hostname || '').toLowerCase();
-      if (host === selfHost) return true;
-      if (host.endsWith('.poly.edu.vn') || host.endsWith('.cms-test.poly.edu.vn') || host.endsWith('.local.openedx.io')) return true;
+      var host = new URL(origin).hostname.toLowerCase();
+      return host.endsWith('.poly.edu.vn') || host.endsWith('.local.openedx.io');
     } catch (error) { return false; }
-    return false;
   }
 
   window.addEventListener('message', async function(event){
-    if (!aiAllowedOrigin(event.origin)) return;
+    if (event.source !== window.parent || !aiAllowedOrigin(event.origin)) return;
     if (!event.data || event.data.type !== 'AI_QUIZ_TIMEOUT_API_SUBMIT') return;
     if (autoSubmitting) return;
     autoSubmitting = true;
@@ -756,6 +765,7 @@ def quiz_session_runtime_js(request):
     if (window.parent) {
       window.parent.postMessage({
         type: 'AI_QUIZ_TIMEOUT_API_SUBMIT_DONE',
+        session_id: event.data.session_id,
         submitted_problem_count: result.submitted || 0,
         failed_problem_count: result.failed || 0,
         skipped_problem_count: result.skipped || 0,
@@ -766,6 +776,11 @@ def quiz_session_runtime_js(request):
   });
 })();
 """
+    origins = getattr(settings, 'AI_QUIZ_RUNTIME_ALLOWED_ORIGINS', '') or []
+    if isinstance(origins, str):
+        origins = origins.split(',')
+    parents = [origin.strip().rstrip('/') for origin in origins if origin.strip()]
+    js = js.replace('__QUIZ_PARENT_ORIGINS__', json.dumps(parents))
     response = HttpResponse(js, content_type='application/javascript; charset=utf-8')
     response['Cache-Control'] = 'no-store, max-age=0'
     return response

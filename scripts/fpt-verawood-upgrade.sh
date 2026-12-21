@@ -18,7 +18,7 @@ fi
 [[ "${FPT_UI_ALLOW_UNTESTED_BASELINE:-0}" == 0 && "${FPT_UI_SKIP_LEARNING_GUARD:-0}" == 0 ]] || fail "Bypassing upgrade checks is not supported"
 git -C "$repo" merge-base --is-ancestor af61671aa41e3f4365be9b1121433ed32a9a4c04 HEAD || fail "Missing Verawood security fixes or incomplete history"
 git -C "$repo" diff --quiet HEAD -- || fail "Commit local changes before building"
-[[ "$(git -C "$FPT_LEARNING_REPO" rev-parse 'HEAD^{tree}')" == "1fc8ad8b2bde99316e673c90a20726757aa3dcd9" ]] || fail "Wrong Learning version"
+[[ "$(git -C "$FPT_LEARNING_REPO" rev-parse 'HEAD^{tree}')" == "1657d0ce962fff5931170518d98af4d7337858a1" ]] || fail "Wrong Learning version"
 git -C "$FPT_LEARNING_REPO" diff --quiet HEAD -- || fail "Learning source has local changes"
 python - <<'PY'
 from importlib.metadata import version

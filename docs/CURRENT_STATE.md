@@ -1,8 +1,12 @@
 # CMS-FPT — snapshot nguồn
 
+## Learning và Unit Reset · 21/12/2026
+
+Đã ghép Unit Reset 0.4.20, Learning `30e007e830`, ghi log theo lượt và giữ header, footer, chủ đề, điều hướng. Quiz mới cho làm lại từ lúc bắt đầu cộng số phút chờ. Final Test và Quiz cũ chưa bật giữ mốc hết giờ. [Kịch bản kiểm tra](VERAWOOD_FPT.md#learning-và-làm-lại-quiz).
+
 ## Open edX Verawood · 21/12/2026
 
-Nhánh `upgrade/verawood-fpt-20261221` từ `320efc7ae18dec68ec50f754bd04935e81d7fc58` chuyển core sang `af61671aa41e3f4365be9b1121433ed32a9a4c04`. Dùng Learning `a2ed8e6746ac0b4a103f922b935c64692dd8902a`, Tutor 22.0.5, MFE 22.1.2, Indigo 22.1.0. Unit Reset 0.4.19.post1 xử lý tranh chấp khóa khởi tạo trên PostgreSQL. Đã kiểm thử độc lập và render cấu hình. Chưa build image hoặc nâng cụm. [Các bước UAT, giới hạn và khôi phục](VERAWOOD_FPT.md).
+Nhánh `upgrade/verawood-fpt-20261221` từ `320efc7ae18dec68ec50f754bd04935e81d7fc58` chuyển core sang `af61671aa41e3f4365be9b1121433ed32a9a4c04`. Dùng Learning `30e007e8308300c89ec5d368e6c3bbafc33f3626`, Tutor 22.0.5, MFE 22.1.2, Indigo 22.1.0. Unit Reset 0.4.20 giữ xử lý tranh chấp khóa khởi tạo trên PostgreSQL. Đã kiểm thử độc lập và render cấu hình. Chưa build image hoặc nâng cụm. [Các bước UAT, giới hạn và khôi phục](VERAWOOD_FPT.md).
 
 ## Mốc cũ
 
