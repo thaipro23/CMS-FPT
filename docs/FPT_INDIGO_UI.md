@@ -1,16 +1,16 @@
 # FPT Polytechnic UI trên Tutor Indigo
 
-Branch phát triển/UAT: `fpt-indigo-ui`.
+Branch phát triển/UAT: `upgrade/verawood-fpt-20261221`.
 
 Mục tiêu là giữ nguyên nghiệp vụ Open edX, FEID, Unit Reset, Indigo và Paragon; lớp FPT chỉ thay branding/UX. Mọi thay đổi phải qua static/fixture validation, build verification và UAT smoke trước khi merge vào branch ổn định.
 
-## Baseline đã kiểm chứng
+## Baseline kiểm thử Verawood
 
-- Tutor: `21.0.9`; Tutor MFE `21.0.2`; Tutor Indigo `21.2.1`.
-- Open edX: `OPENEDX_COMMON_VERSION=release/ulmo.4`.
-- Authn: tag `release/ulmo.4`, dùng DefaultLayout; `ENABLE_IMAGE_LAYOUT=False`.
-- Custom Learning MFE: `/opt/openedx/frontend-app-learning`, branch `mfe-unit-reset-runtime-clean`.
-- Unit Reset backend: source package `openedx-unit-reset` `0.4.19` từ `CMS-FPT/openedx_unit_reset` (kiểm tra `setup.py` tại `c68efc2`; không suy ra image đã rollout).
+- Tutor: `22.0.5`; Tutor MFE `22.1.2`; Tutor Indigo `22.1.0`.
+- Open edX: `OPENEDX_COMMON_VERSION=release/verawood.2`.
+- Authn: tag `release/verawood.2`, dùng DefaultLayout; `ENABLE_IMAGE_LAYOUT=False`.
+- Custom Learning MFE: `/opt/openedx/frontend-app-learning`, branch `upgrade/verawood-fpt-20261221`.
+- Unit Reset backend: source package `openedx-unit-reset` `0.4.19.post1` từ `CMS-FPT/openedx_unit_reset` (kiểm tra `setup.py` trên nhánh nâng cấp; không suy ra image đã rollout).
 - Migration/reset contract: [0003 + reconciliation](../openedx_unit_reset/DEPLOY_RESET_0_4_18.md); guard/rollout hiện hành: [0.4.19](../openedx_unit_reset/QUIZ_GUARD_PERF_0_4_19.md).
 - Snapshot có nguồn và giới hạn xác minh: [CURRENT_STATE](CURRENT_STATE.md).
 
@@ -22,7 +22,7 @@ Chỉ dùng các override sau cho compatibility test có chủ đích, không d�
 FPT_UI_ALLOW_UNTESTED_BASELINE=1
 FPT_UI_SKIP_LEARNING_GUARD=1
 FPT_LEARNING_REPO=/duong/dan/frontend-app-learning
-FPT_LEARNING_BRANCH=mfe-unit-reset-runtime-clean
+FPT_LEARNING_BRANCH=upgrade/verawood-fpt-20261221
 ```
 
 ## Phạm vi UI
@@ -76,26 +76,7 @@ Custom Learning MFE được Tutor-MFE nhận diện qua basename `frontend-app-
 
 ## Quy trình chuẩn trên UAT
 
-Kích hoạt Tutor virtualenv, checkout đúng branch và bảo đảm cả hai repository không có tracked local change:
-
-```bash
-source ~/tutor-venv/bin/activate
-
-cd /opt/openedx/edx-platform
-git fetch origin
-git checkout fpt-indigo-ui
-git pull --ff-only origin fpt-indigo-ui
-git status
-
-cd /opt/openedx/frontend-app-learning
-git status
-git branch --show-current
-
-cd /opt/openedx/edx-platform
-bash scripts/fpt-ui-build.sh --restart
-```
-
-`fpt-ui-build.sh --restart` là entrypoint chuẩn. Không cần chạy setup/validator/smoke riêng trước đó vì script tự nối toàn pipeline.
+Làm theo [hướng dẫn build tách biệt và nâng cấp Kubernetes](VERAWOOD_FPT.md). Dùng đủ lịch sử Git và chạy cả hai image.
 
 ## Pipeline tự động
 
@@ -103,10 +84,10 @@ Pipeline hiện thực hiện theo thứ tự:
 
 1. Kiểm tra Git/Tutor/Docker và Docker daemon.
 2. Chạy static/fixture validator.
-3. Kiểm tra Tutor 21.0.9 + Tutor MFE 21.0.2 + `release/ulmo.4` + clean tracked source.
-4. Kiểm tra custom Learning branch `mfe-unit-reset-runtime-clean`, `frontend-component-header >= 8.2.1`, UnitResetButton marker và clean tracked source.
+3. Kiểm tra Tutor 22.0.5 + Tutor MFE 22.1.2 + `release/verawood.2` + clean tracked source.
+4. Kiểm tra custom Learning branch `upgrade/verawood-fpt-20261221`, `frontend-component-header >= 8.2.1`, UnitResetButton marker và clean tracked source.
 5. Tự thêm mount edx-platform/Learning nếu thiếu.
-6. Enable/link `openedx_connector`, `openedx_unit_reset`, `fpt_indigo_ui`.
+6. Enable/link `fpt_auth`, `openedx_connector`, `openedx_unit_reset`, `fpt_indigo_ui`.
 7. `tutor config save` và kiểm tra generated LMS settings + MFE `env.config.jsx`.
 8. Xác nhận Learning mount thật sự map vào `mfe -> learning-src`.
 9. Ghi checkpoint image ID Open edX + MFE hiện tại để rollback.
@@ -124,7 +105,7 @@ Không dùng `--no-cache` mặc định.
 
 ## CI
 
-GitHub Actions `FPT UI Static Validation` chạy trên mọi push vào `fpt-indigo-ui` và pull request liên quan. CI chạy:
+GitHub Actions `FPT UI Static Validation` chạy trên mọi push vào `upgrade/verawood-fpt-20261221` và pull request liên quan. CI chạy:
 
 - ShellCheck các script deployment.
 - Bash syntax + Python compile.
@@ -132,13 +113,13 @@ GitHub Actions `FPT UI Static Validation` chạy trên mọi push vào `fpt-indi
 - Apply Authn patch hai lần để kiểm tra idempotence.
 - Kiểm tra single-wedge/shared-edge responsive geometry.
 - Apply Open edX patch hai lần để kiểm tra idempotence.
-- Guard Tutor/Ulmo/Authn layout/rendered-config/Learning mount/Unit Reset artifact contract.
+- Guard Tutor/Verawood/Authn layout/rendered-config/Learning mount/Unit Reset artifact contract.
 
 CI xanh không thay thế full Tutor/Docker build trên UAT; nó chặn phần lớn lỗi source trước khi server phải build.
 
 ## Smoke/UAT bắt buộc trước merge
 
-- Login desktop/tablet/mobile: branding đúng, không overflow; FEID và forgot-password hoạt động; không Register.
+- Login desktop/tablet/mobile: branding đúng, không overflow; FEID và Google hoạt động, ẩn biểu mẫu mật khẩu cục bộ; không Register.
 - `/courses`: Hero nằm trên Search/Filters; CTA cuộn tới `#discovery-form`; Search/Filters/Course Grid giữ nguyên.
 - Learner Dashboard: banner FPT hiển thị và CourseList/enrollment behavior không đổi.
 - Learning: Course/Progress/Instructor/Unit/Quiz render bình thường.

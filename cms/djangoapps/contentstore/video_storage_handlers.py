@@ -8,17 +8,13 @@ import csv
 import io
 import json
 import logging
-import os
-import requests
-import shutil
-import pathlib
+import mimetypes
 import zipfile
-
 from contextlib import closing
 from datetime import datetime, timedelta
 from uuid import uuid4
-from boto.s3.connection import S3Connection
-from boto import s3
+
+import boto3
 from django.conf import settings
 from django.contrib.staticfiles.storage import staticfiles_storage
 from django.http import FileResponse, HttpResponseNotFound, StreamingHttpResponse
@@ -33,39 +29,32 @@ from edxval.api import (
     create_video,
     get_3rd_party_transcription_plans,
     get_available_transcript_languages,
-    get_video_transcript_url,
     get_transcript_preferences,
+    get_video_transcript_url,
     get_videos_for_course,
     remove_transcript_preferences,
     remove_video_for_course,
     update_video_image,
-    update_video_status
+    update_video_status,
 )
-from fs.osfs import OSFS
 from opaque_keys import InvalidKeyError
 from opaque_keys.edx.keys import CourseKey
-from path import Path as path
 from pytz import UTC
 from rest_framework import status as rest_status
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
-from tempfile import NamedTemporaryFile, mkdtemp
-from wsgiref.util import FileWrapper
 
-from common.djangoapps.edxmako.shortcuts import render_to_response
 from common.djangoapps.util.json_request import JsonResponse
 from openedx.core.djangoapps.video_config.models import VideoTranscriptEnabledFlag
 from openedx.core.djangoapps.video_config.toggles import PUBLIC_VIDEO_SHARE
-from openedx.core.djangoapps.video_pipeline.config.waffle import (
-    DEPRECATE_YOUTUBE,
-    ENABLE_DEVSTACK_VIDEO_UPLOADS,
-)
+from openedx.core.djangoapps.video_pipeline.config.waffle import DEPRECATE_YOUTUBE, ENABLE_DEVSTACK_VIDEO_UPLOADS
 from openedx.core.djangoapps.waffle_utils import CourseWaffleFlag
+from openedx.core.lib.url_utils import UnsafeURLError, safe_get, validate_safe_url
 from xmodule.modulestore.django import modulestore  # lint-amnesty, pylint: disable=wrong-import-order
 
 from .models import VideoUploadConfig
-from .toggles import use_new_video_uploads_page, use_mock_video_uploads
-from .utils import get_video_uploads_url, get_course_videos_context
+from .toggles import use_mock_video_uploads
+from .utils import get_video_uploads_url
 from .video_utils import validate_video_image
 from .views.course import get_course_and_check_access
 
@@ -232,17 +221,6 @@ def handle_videos(request, course_key_string, edx_video_id=None):
         return JsonResponse(data, status=status)
 
 
-def send_zip(zip_file, size=None):
-    """
-    Generates a streaming http response for the zip file
-    """
-    wrapper = FileWrapper(zip_file, settings.COURSE_EXPORT_DOWNLOAD_CHUNK_SIZE)
-    response = StreamingHttpResponse(wrapper, content_type='application/zip')
-    response['Content-Dispositon'] = 'attachment; filename=%s' % os.path.basename(zip_file.name)
-    response['Content-Length'] = size
-    return response
-
-
 def get_course_video_download_urls(course_key_string):
     """
     Return the set of encoded-video URLs that legitimately belong to the given
@@ -266,47 +244,140 @@ def get_course_video_download_urls(course_key_string):
     }
 
 
+# requests follows up to 30 redirects on its own; a signed-URL or CDN chain is
+# one or two hops, so the download gives up well before that.
+VIDEO_DOWNLOAD_MAX_REDIRECTS = 5
+
+
+def _video_download_url_policy():
+    """
+    Keyword arguments for ``validate_safe_url`` / ``safe_get`` on video download URLs.
+
+    By default only HTTPS URLs on public addresses are fetched.
+    ``VIDEO_DOWNLOAD_URL_ALLOW_HTTP`` also allows plain-HTTP URLs and
+    ``VIDEO_DOWNLOAD_URL_ALLOW_PRIVATE_IPS`` also allows private addresses,
+    for deployments whose video storage is on their own network (devstack
+    sets both). Loopback, link-local and cloud metadata addresses are refused
+    either way.
+    """
+    return {
+        'require_https': not settings.VIDEO_DOWNLOAD_URL_ALLOW_HTTP,
+        'allow_private_ips': settings.VIDEO_DOWNLOAD_URL_ALLOW_PRIVATE_IPS,
+    }
+
+
+class _ZipStreamBuffer(io.RawIOBase):
+    """
+    File-like sink for ``zipfile.ZipFile`` output that lets the writer drain
+    bytes incrementally. Used so we can emit a zip archive directly into a
+    streaming HTTP response without staging anything to disk or holding the
+    whole archive in memory.
+    """
+
+    def __init__(self):
+        self._buf = bytearray()
+
+    def writable(self):
+        return True
+
+    def write(self, data):
+        self._buf.extend(data)
+        return len(data)
+
+    def drain(self):
+        chunk = bytes(self._buf)
+        self._buf.clear()
+        return chunk
+
+
+def _stream_video_zip(files):
+    """
+    Yield bytes of a zip archive containing the requested videos.
+
+    Each video is fetched with ``stream=True`` and piped into its zip entry
+    chunk-by-chunk, so peak memory is roughly the chunk size rather than the
+    file size, and no temp files are written to disk. ``ZIP_STORED`` (no
+    compression) is used because the underlying video files are already
+    compressed; running them through DEFLATE just burns CPU.
+    """
+    buf = _ZipStreamBuffer()
+    with zipfile.ZipFile(buf, mode='w', compression=zipfile.ZIP_STORED) as zf:
+        for file in files:
+            # Each redirect hop is checked against the same policy before it
+            # is fetched; a bad hop raises mid-stream and truncates the zip,
+            # as a bad upstream status already does.
+            response = safe_get(
+                file['url'],
+                stream=True,
+                timeout=(10, 60),
+                max_redirects=VIDEO_DOWNLOAD_MAX_REDIRECTS,
+                **_video_download_url_policy(),
+            )
+            response.raise_for_status()
+            try:
+                # If the caller's name lacks an extension, derive one from
+                # the upstream Content-Type so the entry in the zip has a
+                # sensible filename. mimetypes handles the unknown-type
+                # case (returns None) cleanly.
+                file_name = file['name']
+                content_type = response.headers.get('Content-Type', '').split(';', 1)[0].strip()
+                extension = mimetypes.guess_extension(content_type) if content_type else None
+                if extension and not file_name.endswith(extension):
+                    file_name += extension
+                # force_zip64=True so a single >4 GiB video doesn't trip
+                # ZIP32 size limits.
+                with zf.open(zipfile.ZipInfo(file_name), mode='w', force_zip64=True) as entry:
+                    for chunk in response.iter_content(chunk_size=64 * 1024):
+                        entry.write(chunk)
+                        drained = buf.drain()
+                        if drained:
+                            yield drained
+            finally:
+                response.close()
+            drained = buf.drain()
+            if drained:
+                yield drained
+    # ZipFile.__exit__ writes the central directory; emit the trailing bytes.
+    final = buf.drain()
+    if final:
+        yield final
+
+
 def create_video_zip(course_key_string, files):
     """
-    Generates the video zip, or returns None if there was an error.
+    Return a streaming HTTP response that delivers the requested course
+    videos as a single zip archive.
 
-    Updates the context with any error information if applicable.
+    Validates that each file URL belongs to the course (SSRF protection via
+    ``get_course_video_download_urls``) and that it points at an address the
+    server may fetch (``validate_safe_url``): course staff can put any URL
+    into VAL through course import, so the allowlist alone is not enough. The
+    zip is then streamed directly to the response without buffering anything
+    to disk. Per-request wall-clock is bounded by the WSGI server's request
+    timeout and per-user frequency by the ``VideoDownloadThrottle`` on the
+    view; no explicit batch-size limit is enforced here.
     """
-    name = course_key_string + '_videos'
-    video_folder_zip = NamedTemporaryFile(prefix=name + '_',
-                                          suffix=".zip")  # lint-amnesty, pylint: disable=consider-using-with
-    root_dir = path(mkdtemp())
-    video_dir = root_dir + '/' + name
-    zip_folder = None
     # Only allow fetching URLs that belong to this course's videos. Anything
     # else (internal services, cloud metadata endpoints, arbitrary hosts) is a
     # potential SSRF target and is rejected before any request is made.
     allowed_urls = get_course_video_download_urls(course_key_string)
+    policy = _video_download_url_policy()
     for file in files:
         if file['url'] not in allowed_urls:
             raise ValidationError(f"Invalid video download url: {file['url']}")
-    try:
-        for file in files:
-            url = file['url']
-            file_name = file['name']
-            response = requests.get(url, allow_redirects=True)
-            file_type = '.' + response.headers['Content-Type'][6:]
-            if file_type not in file_name:
-                file_name = file['name'] + file_type
-            if not os.path.isdir(video_dir):
-                os.makedirs(video_dir)
-            with OSFS(video_dir).open(file_name, mode="wb") as f:
-                f.write(response.content)
-        directory = pathlib.Path(video_dir)
-        with zipfile.ZipFile(video_folder_zip, mode="w") as archive:
-            for file_path in directory.iterdir():
-                archive.write(file_path, arcname=file_path.name)
-        zip_folder = open(video_folder_zip.name, '+rb')
+        try:
+            validate_safe_url(file['url'], **policy)
+        except UnsafeURLError as error:
+            raise ValidationError(f"Invalid video download url: {file['url']}") from error
 
-        return send_zip(zip_folder, video_folder_zip.tell())
-    finally:
-        if os.path.exists(root_dir / name):
-            shutil.rmtree(root_dir / name)
+    response = StreamingHttpResponse(
+        _stream_video_zip(files),
+        content_type='application/zip',
+    )
+    response['Content-Disposition'] = (
+        f'attachment; filename={course_key_string}_videos.zip'
+    )
+    return response
 
 
 def get_video_usage_path(course_key, edx_video_id):
@@ -772,13 +843,7 @@ def videos_index_html(course, pagination_conf=None):
     """
     Returns an HTML page to display previous video uploads and allow new ones
     """
-    if use_new_video_uploads_page(course.id):
-        return redirect(get_video_uploads_url(course.id))
-    context = get_course_videos_context(
-        course,
-        pagination_conf,
-    )
-    return render_to_response('videos_index.html', context)
+    return redirect(get_video_uploads_url(course.id))
 
 
 def videos_index_json(course):
@@ -853,11 +918,11 @@ def videos_post(course, request):
         try:
             file_name.encode('ascii')
         except UnicodeEncodeError:
-            error_msg = 'The file name for %s must contain only ASCII characters.' % file_name
+            error_msg = 'The file name for %s must contain only ASCII characters.' % file_name  # noqa: UP031
             return {'error': error_msg}, 400
 
         edx_video_id = str(uuid4())
-        key = storage_service_key(bucket, file_name=edx_video_id)
+        key_name = storage_service_key(bucket, file_name=edx_video_id)
 
         metadata_list = [
             ('client_video_id', file_name),
@@ -877,12 +942,20 @@ def videos_post(course, request):
             if transcript_preferences is not None:
                 metadata_list.append(('transcript_preferences', json.dumps(transcript_preferences)))
 
-        for metadata_name, value in metadata_list:
-            key.set_metadata(metadata_name, value)
-        upload_url = key.generate_url(
-            KEY_EXPIRATION_IN_SECONDS,
-            'PUT',
-            headers={'Content-Type': req_file['content_type']}
+        # Prepare metadata for presigned URL
+        metadata = dict(metadata_list)
+
+        # Generate presigned URL using boto3
+        s3_client = bucket.meta.client
+        upload_url = s3_client.generate_presigned_url(
+            'put_object',
+            Params={
+                'Bucket': bucket.name,
+                'Key': key_name,
+                'ContentType': req_file['content_type'],
+                'Metadata': metadata
+            },
+            ExpiresIn=KEY_EXPIRATION_IN_SECONDS
         )
 
         # persist edx_video_id in VAL
@@ -917,24 +990,19 @@ def storage_service_bucket():
             'aws_secret_access_key': settings.AWS_SECRET_ACCESS_KEY
         }
 
-    conn = S3Connection(**params)
+    conn = boto3.resource("s3", **params)
 
-    # We don't need to validate our bucket, it requires a very permissive IAM permission
-    # set since behind the scenes it fires a HEAD request that is equivalent to get_all_keys()
-    # meaning it would need ListObjects on the whole bucket, not just the path used in each
-    # environment (since we share a single bucket for multiple deployments in some configurations)
-    return conn.get_bucket(settings.VIDEO_UPLOAD_PIPELINE['VEM_S3_BUCKET'], validate=False)
+    return conn.Bucket(settings.VIDEO_UPLOAD_PIPELINE['VEM_S3_BUCKET'])
 
 
 def storage_service_key(bucket, file_name):
     """
-    Returns an S3 key to the given file in the given bucket.
+    Returns an S3 key name for the given file in the given bucket.
     """
-    key_name = "{}/{}".format(
+    return "{}/{}".format(
         settings.VIDEO_UPLOAD_PIPELINE.get("ROOT_PATH", ""),
         file_name
     )
-    return s3.key.Key(bucket, key_name)
 
 
 def send_video_status_update(updates):
@@ -1000,8 +1068,8 @@ def get_course_youtube_edx_video_ids(course_id):
     """
     Get a list of youtube edx_video_ids
     """
-    invalid_key_error_msg = "Invalid course_key: '%s'." % course_id
-    unexpected_error_msg = "Unexpected error occurred for course_id: '%s'." % course_id
+    invalid_key_error_msg = "Invalid course_key: '%s'." % course_id  # noqa: UP031
+    unexpected_error_msg = "Unexpected error occurred for course_id: '%s'." % course_id  # noqa: UP031
 
     try:  # lint-amnesty, pylint: disable=too-many-nested-blocks
         course_key = CourseKey.from_string(course_id)

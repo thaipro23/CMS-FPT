@@ -10,16 +10,23 @@ from django.conf import settings
 from django.urls import reverse
 from edx_proctoring.api import create_exam
 from edx_proctoring.backends.tests.test_backend import TestBackendProvider
-from edx_toggles.toggles.testutils import override_waffle_flag  # lint-amnesty, pylint: disable=unused-import
+from edx_toggles.toggles.testutils import override_waffle_flag
 
 from common.djangoapps.student.roles import CourseInstructorRole, CourseStaffRole
 from common.djangoapps.student.tests.factories import AdminFactory
-from xmodule.modulestore.tests.django_utils import SharedModuleStoreTestCase  # lint-amnesty, pylint: disable=wrong-import-order
+from lms.djangoapps.instructor.toggles import LEGACY_INSTRUCTOR_DASHBOARD
+from xmodule.modulestore.tests.django_utils import (
+    SharedModuleStoreTestCase,  # lint-amnesty, pylint: disable=wrong-import-order
+)
 from xmodule.modulestore.tests.factories import CourseFactory  # lint-amnesty, pylint: disable=wrong-import-order
 
 
 @patch.dict(settings.FEATURES, {'ENABLE_SPECIAL_EXAMS': True})
 @ddt.ddt
+# Tests for legacy views. When DEPR-38432 is picked up, these tests will require the following changes:
+# Either remove or leave the specific parts that reference the legacy instructor dashboard,
+# and remove the override_waffle_flag for LEGACY_INSTRUCTOR_DASHBOARD.
+@override_waffle_flag(LEGACY_INSTRUCTOR_DASHBOARD, active=True)
 class TestProctoringDashboardViews(SharedModuleStoreTestCase):
     """
     Check for Proctoring view on the new instructor dashboard
@@ -141,7 +148,6 @@ class TestProctoringDashboardViews(SharedModuleStoreTestCase):
                 {
                     'DEFAULT': 'test_proctoring_provider',
                     'test_proctoring_provider': {},
-                    'proctortrack': {}
                 },
                 )
     @ddt.data(
@@ -149,9 +155,9 @@ class TestProctoringDashboardViews(SharedModuleStoreTestCase):
         ('test_proctoring_provider', 'foo@bar.com')
     )
     @ddt.unpack
-    def test_non_proctortrack_provider(self, proctoring_provider, escalation_email):
+    def test_requires_escalation_email_unset(self, proctoring_provider, escalation_email):
         """
-        Escalation email will not be visible if proctortrack is not the proctoring provider, with or without
+        Escalation email will not be visible if 'requires_escalation_email' is not set, with or without
         escalation email provided.
         """
         self.setup_course_with_proctoring_backend(proctoring_provider, escalation_email)
@@ -164,17 +170,16 @@ class TestProctoringDashboardViews(SharedModuleStoreTestCase):
         settings.PROCTORING_BACKENDS,
         {
             'DEFAULT': 'test_proctoring_provider',
-            'test_proctoring_provider': {},
-            'proctortrack': {}
+            'test_proctoring_provider': {"requires_escalation_email": True},
         },
     )
     @patch.dict(settings.FEATURES, {'ENABLE_PROCTORED_EXAMS': True})
-    def test_proctortrack_provider_with_email(self):
+    def test_requires_escalation_email_set_with_email(self):
         """
-        Escalation email will be visible if proctortrack is the proctoring provider, and there
+        Escalation email will be visible if 'requires_escalation_email' is set, and there
         is an escalation email provided.
         """
-        self.setup_course_with_proctoring_backend('proctortrack', 'foo@bar.com')
+        self.setup_course_with_proctoring_backend('test_proctoring_provider', 'foo@bar.com')
 
         self.instructor.is_staff = True
         self.instructor.save()
@@ -198,8 +203,8 @@ class TestProctoringDashboardViews(SharedModuleStoreTestCase):
         self.instructor.is_staff = True
         self.instructor.save()
         response = self.client.get(self.url)
-        self.assertIn('proctoring-mfe-view', response.content.decode('utf-8'))
-        self.assertNotIn('proctoring-accordion', response.content.decode('utf-8'))
+        self.assertIn('proctoring-mfe-view', response.content.decode('utf-8'))  # noqa: PT009
+        self.assertNotIn('proctoring-accordion', response.content.decode('utf-8'))  # noqa: PT009
 
     def test_review_dashboard(self):
         """

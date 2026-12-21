@@ -4,7 +4,7 @@ from contextlib import nullcontext
 from datetime import timedelta
 
 from django.conf import settings
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.db.models import Max
 from django.utils import timezone
 from opaque_keys.edx.keys import CourseKey, UsageKey
@@ -1164,19 +1164,36 @@ def lock_quiz_session_for_current_user(request, course_id, unit_usage_key, paylo
 def reset_quiz_session_for_current_user(request, course_id, unit_usage_key):
     course_key, unit_key = parse_keys(course_id, unit_usage_key)
     assert_user_can_reset(request, course_key)
-    return _reset_quiz_session_attempt(request, course_key, unit_key)
+    connection = transaction.get_connection()
+    # Under PostgreSQL REPEATABLE READ, a concurrent first insert can be
+    # invisible to get_or_create's second SELECT. Only the outermost caller
+    # can discard that snapshot. Never replay reset, signals or callbacks.
+    retry_lock = connection.vendor == 'postgresql' and connection.get_autocommit()
+    while True:
+        acquiring = True
+        try:
+            with transaction.atomic():
+                config, latest = _lock_quiz_attempt(request.user, course_key, unit_key)
+                acquiring = False
+                return _reset_locked_quiz_attempt(request, course_key, unit_key, config, latest)
+        except DatabaseError as exc:
+            cause = exc.__cause__
+            state = getattr(cause, 'sqlstate', None) or getattr(cause, 'pgcode', None)
+            if not (retry_lock and acquiring and state in ('23505', '40001')):
+                raise
+            retry_lock = False
 
 
-@transaction.atomic
-def _reset_quiz_session_attempt(request, course_key, unit_key):
-    # Serialize with generic Unit resets and session start, including the case
-    # where no timer session exists yet. Keep reset + new session in one commit.
+def _lock_quiz_attempt(user, course_key, unit_key):
     UnitResetControl.objects.select_for_update().get_or_create(
-        user=request.user, course_id=str(course_key), unit_usage_key=str(unit_key),
+        user=user, course_id=str(course_key), unit_usage_key=str(unit_key),
     )
-    UnitResetCourseGradeLock.acquire(request.user.id, str(course_key))
+    UnitResetCourseGradeLock.acquire(user.id, str(course_key))
     config = _get_timer_config(str(course_key), str(unit_key), for_update=True)
-    latest = _latest_quiz_session(request.user, config, for_update=True)
+    return config, _latest_quiz_session(user, config, for_update=True)
+
+
+def _reset_locked_quiz_attempt(request, course_key, unit_key, config, latest):
     now = timezone.now()
 
     if latest:

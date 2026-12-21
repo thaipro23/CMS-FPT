@@ -3,36 +3,36 @@ unittests for xmodule
 """
 
 
-import inspect
-import json
-import os
-import sys
-import traceback
+import inspect  # noqa: F401
+import json  # noqa: F401
+import os  # noqa: F401
+import sys  # noqa: F401
+import traceback  # noqa: F401
 import unittest
-from contextlib import contextmanager
-from functools import wraps
+from contextlib import contextmanager  # noqa: F401
+from functools import wraps  # noqa: F401
 from unittest.mock import Mock
 
 from django.test import TransactionTestCase
-
 from opaque_keys.edx.keys import CourseKey
 from path import Path as path
 from xblock.core import XBlock
 from xblock.field_data import DictFieldData
-from xblock.fields import Reference, ReferenceList, ReferenceValueDict, ScopeIds
+from xblock.fields import Reference, ReferenceList, ReferenceValueDict, ScopeIds  # noqa: F401
 
-from xmodule.capa.xqueue_interface import XQueueService
+from openedx.core.djangoapps.discussions.services import DiscussionConfigService
+from openedx.core.djangoapps.video_config.services import VideoConfigService
+from openedx.core.lib.cache_utils import CacheService
 from xmodule.assetstore import AssetMetadata
 from xmodule.contentstore.django import contentstore
 from xmodule.modulestore import ModuleStoreEnum
 from xmodule.modulestore.draft_and_published import ModuleStoreDraftAndPublished
 from xmodule.modulestore.inheritance import InheritanceMixin
 from xmodule.modulestore.xml import CourseLocationManager
-from xmodule.tests.helpers import StubReplaceURLService, mock_render_template, StubMakoService, StubUserService
+from xmodule.services import XQueueService
+from xmodule.tests.helpers import StubMakoService, StubReplaceURLService, StubUserService, mock_render_template
 from xmodule.util.sandboxing import SandboxService
-from xmodule.x_module import DoNothingCache, XModuleMixin, ModuleStoreRuntime
-from openedx.core.lib.cache_utils import CacheService
-
+from xmodule.x_module import DoNothingCache, ModuleStoreRuntime, XModuleMixin
 
 MODULE_DIR = path(__file__).dirname()
 # Location of common test DATA directory
@@ -41,7 +41,7 @@ DATA_DIR = MODULE_DIR.parent.parent / "common" / "test" / "data"
 
 
 def handler_url(block, handler, suffix='', query='', thirdparty=False):  # lint-amnesty, pylint: disable=arguments-differ
-    return '{usage_id}/{handler}{suffix}?{query}'.format(
+    return '{usage_id}/{handler}{suffix}?{query}'.format(  # noqa: UP032
         usage_id=str(block.scope_ids.usage_id),
         handler=handler,
         suffix=suffix,
@@ -50,7 +50,7 @@ def handler_url(block, handler, suffix='', query='', thirdparty=False):  # lint-
 
 
 def local_resource_url(block, uri):
-    return 'resource/{usage_id}/{uri}'.format(
+    return 'resource/{usage_id}/{uri}'.format(  # noqa: UP032
         usage_id=str(block.scope_ids.usage_id),
         uri=uri,
     )
@@ -71,7 +71,7 @@ class TestModuleStoreRuntime(ModuleStoreRuntime):  # pylint: disable=abstract-me
     ModuleStore-based XBlock Runtime for testing
     """
     def handler_url(self, block, handler, suffix='', query='', thirdparty=False):  # lint-amnesty, pylint: disable=arguments-differ
-        return '{usage_id}/{handler}{suffix}?{query}'.format(
+        return '{usage_id}/{handler}{suffix}?{query}'.format(  # noqa: UP032
             usage_id=str(block.scope_ids.usage_id),
             handler=handler,
             suffix=suffix,
@@ -79,7 +79,7 @@ class TestModuleStoreRuntime(ModuleStoreRuntime):  # pylint: disable=abstract-me
         )
 
     def local_resource_url(self, block, uri):
-        return 'resource/{usage_id}/{uri}'.format(
+        return 'resource/{usage_id}/{uri}'.format(  # noqa: UP032
             usage_id=str(block.scope_ids.usage_id),
             uri=uri,
         )
@@ -108,7 +108,7 @@ class TestModuleStoreRuntime(ModuleStoreRuntime):  # pylint: disable=abstract-me
 
 
 def get_test_system(
-    course_id=CourseKey.from_string('/'.join(['org', 'course', 'run'])),
+    course_id=CourseKey.from_string('/'.join(['org', 'course', 'run'])),  # noqa: B008
     user=None,
     user_is_staff=False,
     user_location=None,
@@ -159,6 +159,9 @@ def get_test_system(
         'cache': CacheService(DoNothingCache()),
         'field-data': DictFieldData({}),
         'sandbox': SandboxService(contentstore, course_id),
+        'video_config': VideoConfigService(),
+        'discussion_config_service': DiscussionConfigService(),
+        'xqueue': XQueueService,
     }
 
     descriptor_system.get_block_for_descriptor = get_block  # lint-amnesty, pylint: disable=attribute-defined-outside-init
@@ -169,7 +172,7 @@ def get_test_system(
 
 def prepare_block_runtime(
     runtime,
-    course_id=CourseKey.from_string('/'.join(['org', 'course', 'run'])),
+    course_id=CourseKey.from_string('/'.join(['org', 'course', 'run'])),  # noqa: B008
     user=None,
     user_is_staff=False,
     user_location=None,
@@ -214,6 +217,9 @@ def prepare_block_runtime(
         'cache': CacheService(DoNothingCache()),
         'field-data': DictFieldData({}),
         'sandbox': SandboxService(contentstore, course_id),
+        'video_config': VideoConfigService(),
+        'discussion_config_service': DiscussionConfigService(),
+        'xqueue': XQueueService,
     }
 
     if add_overrides:
@@ -241,6 +247,7 @@ def get_test_descriptor_system(render_template=None, **kwargs):
     Construct a test ModuleStoreRuntime instance.
     """
     field_data = DictFieldData({})
+    video_config = VideoConfigService()
 
     descriptor_system = TestModuleStoreRuntime(
         load_item=Mock(name='get_test_descriptor_system.load_item'),
@@ -248,7 +255,7 @@ def get_test_descriptor_system(render_template=None, **kwargs):
         error_tracker=Mock(name='get_test_descriptor_system.error_tracker'),
         render_template=render_template or mock_render_template,
         mixins=(InheritanceMixin, XModuleMixin),
-        services={'field-data': field_data},
+        services={'field-data': field_data, 'video_config': video_config},
         **kwargs
     )
     descriptor_system.get_asides = lambda block: []
@@ -436,7 +443,7 @@ class CourseComparisonTest(TransactionTestCase):
         }
         # Split Mongo and Old-Mongo disagree about what the block_id of courses is, so skip those in
         # this comparison
-        self.assertCountEqual(
+        self.assertCountEqual(  # noqa: PT009
             [map_key(item.location) for item in expected_items if item.scope_ids.block_type != 'course'],
             [key for key in actual_item_map.keys() if key[0] != 'course'],
         )

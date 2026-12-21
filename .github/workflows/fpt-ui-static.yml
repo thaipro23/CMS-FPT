@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fpt-indigo-ui
+      - upgrade/verawood-fpt-20261221
   pull_request:
     paths:
       - 'tutor-plugins/fpt_indigo_ui.py'
@@ -13,7 +14,7 @@ on:
       - 'scripts/fpt-ui-*.sh'
       - 'scripts/fpt-ui-*.py'
       - 'scripts/fpt-haproxy-ingress-setup.sh'
-      - 'scripts/fpt-ulmo-upgrade.sh'
+      - 'scripts/fpt-verawood-upgrade.sh'
       - '.github/workflows/fpt-ui-static.yml'
 
 permissions:
@@ -46,7 +47,7 @@ jobs:
             scripts/fpt-ui-validate-polish.sh \
             scripts/fpt-ui-validate-homepage-slider.sh \
             scripts/fpt-haproxy-ingress-setup.sh \
-            scripts/fpt-ulmo-upgrade.sh
+            scripts/fpt-verawood-upgrade.sh
 
       - name: Validate vendored image resolution and manifest
         run: |
@@ -66,7 +67,7 @@ jobs:
       - name: Install standalone Unit Reset test dependencies
         run: |
           python -m pip install --disable-pip-version-check \
-            'Django>=4.2,<5' 'celery>=5.3,<6' 'edx-opaque-keys>=2.13,<4'
+            'Django>=5.2.20,<5.3' 'celery>=5.3,<6' 'edx-opaque-keys>=2.13,<4'
 
       - name: Validate FPT UI source and fixtures
         run: bash scripts/fpt-ui-validate-static.sh

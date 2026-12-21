@@ -2,12 +2,12 @@
 
 
 import logging
+from datetime import date, datetime
 from textwrap import dedent
 from time import time
-from datetime import date, datetime
 
-from django.core.management import BaseCommand, CommandError
 from django.conf import settings
+from django.core.management import BaseCommand, CommandError
 from elasticsearch import exceptions
 from opaque_keys import InvalidKeyError
 from opaque_keys.edx.keys import CourseKey
@@ -60,7 +60,7 @@ class Command(BaseCommand):
         try:
             result = CourseKey.from_string(raw_value)
         except InvalidKeyError:
-            raise CommandError("Invalid course_key: '%s'." % raw_value)  # lint-amnesty, pylint: disable=raise-missing-from
+            raise CommandError("Invalid course_key: '%s'." % raw_value)  # lint-amnesty, pylint: disable=raise-missing-from  # noqa: B904, UP031
 
         if not isinstance(result, CourseLocator):
             raise CommandError(f"Argument {raw_value} is not a course key")
@@ -83,7 +83,7 @@ class Command(BaseCommand):
         course_option_flag_option = index_all_courses_option or active_option or inclusion_date_option
 
         if (not course_ids and not course_option_flag_option) or (course_ids and course_option_flag_option):
-            raise CommandError((
+            raise CommandError((  # noqa: UP034
                 "reindex_course requires one or more <course_id>s"
                 " OR the --all, --active, --setup, or --from_inclusion_date flags."
             ))
@@ -177,7 +177,7 @@ class Command(BaseCommand):
                 logging.exception('Error indexing course %s due to the error: %s.', course_key, exc)
 
         t = time() - start
-        logging.warning(f'{success} of {total} courses reindexed succesfully. Total running time: {t:.1f} seconds.')
+        logging.warning(f'{success} of {total} courses reindexed successfully. Total running time: {t:.1f} seconds.')
         if errors:
             logging.warning('Reindex failed for %s courses:', len(errors))
             for course_key in errors:

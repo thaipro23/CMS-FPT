@@ -9,23 +9,28 @@ from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
-from opaque_keys.edx.locator import CourseLocator
+from opaque_keys.edx.locator import BlockUsageLocator, CourseLocator, LibraryLocatorV2, LibraryUsageLocatorV2
 from organizations.tests.factories import OrganizationFactory
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.test import APIRequestFactory, force_authenticate
 from user_tasks.models import UserTaskStatus
 
-from cms.djangoapps.modulestore_migrator.models import (
-    ModulestoreMigration as ModulestoreMigrationModel,
-    ModulestoreSource,
+from cms.djangoapps.modulestore_migrator.data import (
+    ModulestoreBlockMigrationFailure,
+    ModulestoreBlockMigrationSuccess,
+    ModulestoreMigration,
 )
+from cms.djangoapps.modulestore_migrator.models import ModulestoreMigration as ModulestoreMigrationModel
+from cms.djangoapps.modulestore_migrator.models import ModulestoreSource
 from cms.djangoapps.modulestore_migrator.rest_api.v1.views import (
+    BlockMigrationInfo,
     BulkMigrationViewSet,
+    MigrationInfoViewSet,
     MigrationViewSet,
+    PreviewMigration,
 )
 from openedx.core.djangoapps.content_libraries import api as lib_api
-
 
 User = get_user_model()
 
@@ -820,3 +825,427 @@ class TestBulkMigrationViewSetCreate(TestCase):
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'sources' in response.data
+
+
+class TestMigrationInfoViewSet(TestCase):
+    """
+    Test the MigrationInfoViewSet.get() endpoint.
+
+    Focus: validation, return codes, serialization/deserialization.
+    """
+
+    def setUp(self):
+        """Set up test fixtures."""
+        self.factory = APIRequestFactory()
+        self.view = MigrationInfoViewSet.as_view()
+
+        self.user = User.objects.create_user(
+            username='testuser',
+            email='testuser@test.com',
+            password='password'
+        )
+
+    @patch('cms.djangoapps.modulestore_migrator.rest_api.v1.views.migrator_api')
+    @patch('cms.djangoapps.modulestore_migrator.rest_api.v1.views.auth')
+    def test_get_migration_info_success(self, mock_auth, mock_migrator_api):
+        """
+        Test successful retrieval of migration info.
+
+        Validates:
+        - 200 status code is returned
+        - Response contains migration info for requested sources
+        - Permission checks are performed for each source
+        """
+        mock_auth.has_studio_read_access.return_value = True
+
+        source_key = CourseLocator.from_string('course-v1:TestOrg+TestCourse+TestRun')
+        target_key = LibraryLocatorV2.from_string('lib:TestOrg:TestLibrary')
+
+        migration = ModulestoreMigration(
+            pk=1,
+            source_key=source_key,
+            target_key=target_key,
+            target_title='Test Library',
+            target_collection_slug='test-collection',
+            target_collection_title='Test Collection',
+            is_failed=False,
+            task_uuid=uuid4(),
+        )
+        mock_migrator_api.get_migrations.return_value = [migration]
+
+        request = self.factory.get(
+            '/api/modulestore_migrator/v1/migration_info/',
+            {'source_keys': ['course-v1:TestOrg+TestCourse+TestRun']}
+        )
+        force_authenticate(request, user=self.user)
+
+        response = self.view(request)
+
+        assert response.status_code == status.HTTP_200_OK
+        assert str(source_key) in response.data
+        assert len(response.data[str(source_key)]) == 1
+        assert response.data[str(source_key)][0]['source_key'] == str(source_key)
+        assert response.data[str(source_key)][0]['target_key'] == str(target_key)
+        assert response.data[str(source_key)][0]['target_title'] == 'Test Library'
+
+    def test_get_migration_info_missing_source_keys(self):
+        """
+        Test that missing source_keys parameter returns 400 Bad Request.
+
+        Validates:
+        - 400 status code when source_keys is not provided
+        """
+        request = self.factory.get('/api/modulestore_migrator/v1/migration_info/')
+        force_authenticate(request, user=self.user)
+
+        response = self.view(request)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'source_keys' in response.data.get('detail', '').lower()
+
+    def test_get_migration_info_invalid_source_key(self):
+        """
+        Test that invalid source keys are silently skipped.
+
+        Validates:
+        - 200 status code (invalid keys are filtered out, not errored)
+        - Invalid keys don't appear in response
+        """
+        request = self.factory.get(
+            '/api/modulestore_migrator/v1/migration_info/',
+            {'source_keys': ['not-a-valid-key']}
+        )
+        force_authenticate(request, user=self.user)
+
+        response = self.view(request)
+
+        assert response.status_code == status.HTTP_200_OK
+
+    @patch('cms.djangoapps.modulestore_migrator.rest_api.v1.views.auth')
+    def test_get_migration_info_without_read_access(self, mock_auth):
+        """
+        Test that sources without read access are silently filtered.
+
+        Validates:
+        - 200 status code (unauthorized sources are filtered, not errored)
+        """
+        mock_auth.has_studio_read_access.return_value = False
+
+        request = self.factory.get(
+            '/api/modulestore_migrator/v1/migration_info/',
+            {'source_keys': ['course-v1:TestOrg+TestCourse+TestRun']}
+        )
+        force_authenticate(request, user=self.user)
+
+        response = self.view(request)
+
+        assert response.status_code == status.HTTP_200_OK
+
+
+class TestBlockMigrationInfo(TestCase):
+    """
+    Test the BlockMigrationInfo.get() endpoint.
+
+    Focus: validation, return codes, serialization/deserialization.
+    """
+
+    def setUp(self):
+        """Set up test fixtures."""
+        self.factory = APIRequestFactory()
+        self.view = BlockMigrationInfo.as_view()
+
+        self.user = User.objects.create_user(
+            username='testuser',
+            email='testuser@test.com',
+            password='password'
+        )
+
+    @patch('cms.djangoapps.modulestore_migrator.rest_api.v1.views.migrator_api')
+    @patch('cms.djangoapps.modulestore_migrator.rest_api.v1.views.lib_api')
+    def test_get_block_migration_info_success(self, mock_lib_api, mock_migrator_api):
+        """
+        Test successful retrieval of block migration info.
+
+        Validates:
+        - 200 status code is returned
+        - Response contains block migration information
+        - Target library permission is checked
+        """
+        mock_lib_api.require_permission_for_library_key.return_value = None
+
+        source_course_key = CourseLocator.from_string('course-v1:TestOrg+TestCourse+TestRun')
+        target_library_key = LibraryLocatorV2.from_string('lib:TestOrg:TestLibrary')
+
+        migration = ModulestoreMigration(
+            pk=1,
+            source_key=source_course_key,
+            target_key=target_library_key,
+            target_title='Test Library',
+            target_collection_slug='test-collection',
+            target_collection_title='Test Collection',
+            is_failed=False,
+            task_uuid=uuid4(),
+        )
+        source_key_success = BlockUsageLocator.from_string(
+            'block-v1:TestOrg+TestCourse+TestRun+type@problem+block@test_problem'
+        )
+        target_key_success = LibraryUsageLocatorV2.from_string(
+            'lb:TestOrg:TestLibrary:problem:test_problem'
+        )
+        block_success = ModulestoreBlockMigrationSuccess(
+            source_key=source_key_success,
+            target_key=target_key_success,
+            target_entity_pk=123,
+            target_title='Test Problem',
+            target_version_num=1,
+        )
+        source_key_failure = BlockUsageLocator.from_string(
+            'block-v1:TestOrg+TestCourse+TestRun+type@bork+block@test_bork'
+        )
+        block_failure = ModulestoreBlockMigrationFailure(
+            source_key=source_key_failure,
+            unsupported_reason='bork blocks are not supported',
+        )
+
+        mock_migrator_api.get_migrations.return_value = [migration]
+        mock_migrator_api.get_migration_blocks.return_value = {
+            source_key_success: block_success,
+            source_key_failure: block_failure,
+        }
+
+        request = self.factory.get(
+            '/api/modulestore_migrator/v1/migration_blocks/',
+            {'target_key': 'lib:TestOrg:TestLibrary'}
+        )
+        force_authenticate(request, user=self.user)
+
+        response = self.view(request)
+
+        assert response.status_code == status.HTTP_200_OK
+        assert len(response.data) == 2
+        assert response.data[0]['source_key'] == str(block_success.source_key)
+        assert response.data[0]['target_key'] == str(block_success.target_key)
+        assert response.data[0]['unsupported_reason'] is None
+        assert response.data[1]['source_key'] == str(block_failure.source_key)
+        assert response.data[1]['target_key'] is None
+        assert response.data[1]['unsupported_reason'] == 'bork blocks are not supported'
+        mock_lib_api.require_permission_for_library_key.assert_called_once()
+
+    def test_get_block_migration_info_missing_target_key(self):
+        """
+        Test that missing target_key parameter returns 400 Bad Request.
+
+        Validates:
+        - 400 status code when target_key is not provided
+        """
+        request = self.factory.get('/api/modulestore_migrator/v1/migration_blocks/')
+        force_authenticate(request, user=self.user)
+
+        response = self.view(request)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'target' in response.data.get('error', '').lower()
+
+    def test_get_block_migration_info_invalid_target_key(self):
+        """
+        Test that invalid target_key returns 400 Bad Request.
+
+        Validates:
+        - 400 status code when target_key format is invalid
+        """
+        request = self.factory.get(
+            '/api/modulestore_migrator/v1/migration_blocks/',
+            {'target_key': 'not-a-valid-key'}
+        )
+        force_authenticate(request, user=self.user)
+
+        response = self.view(request)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_get_block_migration_info_invalid_is_failed_value(self):
+        """
+        Test that invalid is_failed parameter returns 400 Bad Request.
+
+        Validates:
+        - 400 status code when is_failed value is not a valid boolean
+        """
+        request = self.factory.get(
+            '/api/modulestore_migrator/v1/migration_blocks/',
+            {
+                'target_key': 'lib:TestOrg:TestLibrary',
+                'is_failed': 'not-a-boolean'
+            }
+        )
+        force_authenticate(request, user=self.user)
+
+        response = self.view(request)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'is_failed' in response.data.get('error', '').lower()
+
+    @patch('cms.djangoapps.modulestore_migrator.rest_api.v1.views.lib_api')
+    def test_get_block_migration_info_without_library_access(self, mock_lib_api):
+        """
+        Test that users without library view access get 403 Forbidden.
+
+        Validates:
+        - 403 status code when user lacks view permission on target library
+        """
+        mock_lib_api.require_permission_for_library_key.side_effect = PermissionDenied(
+            "User lacks permission to view this library"
+        )
+
+        request = self.factory.get(
+            '/api/modulestore_migrator/v1/migration_blocks/',
+            {'target_key': 'lib:TestOrg:TestLibrary'}
+        )
+        force_authenticate(request, user=self.user)
+
+        response = self.view(request)
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+
+class TestPreviewMigration(TestCase):
+    """
+    Test the PreviewMigration.get() endpoint.
+    """
+    def setUp(self):
+        """Set up test fixtures."""
+        self.factory = APIRequestFactory()
+        self.view = PreviewMigration.as_view()
+
+        self.user = User.objects.create_user(
+            username='testuser',
+            email='testuser@test.com',
+            password='password'
+        )
+
+    @patch('cms.djangoapps.modulestore_migrator.rest_api.v1.views.migrator_api')
+    @patch('cms.djangoapps.modulestore_migrator.rest_api.v1.views.lib_api')
+    def test_preview_migration_success(self, mock_lib_api, mock_migrator_api):
+        """
+        Test successful retrieval of preview migration.
+        """
+        mock_lib_api.require_permission_for_library_key.return_value = None
+
+        expected = {
+            "state": "partial",
+            "unsupported_blocks": 4,
+            "unsupported_percentage": 25,
+            "blocks_limit": 1000,
+            "total_blocks": 20,
+            "total_components": 10,
+            "sections": 2,
+            "subsections": 3,
+            "units": 5,
+        }
+
+        mock_migrator_api.preview_migration.return_value = expected
+
+        request = self.factory.get(
+            '/api/modulestore_migrator/v1/migration_preview/',
+            {
+                'target_key': 'lib:TestOrg:TestLibrary',
+                'source_key': 'course-v1:TestOrg+TestCourse+TestRun',
+            }
+        )
+        force_authenticate(request, user=self.user)
+
+        response = self.view(request)
+
+        assert response.status_code == status.HTTP_200_OK
+
+        for key, value in expected.items():
+            assert response.data[key] == value
+
+    @patch('cms.djangoapps.modulestore_migrator.rest_api.v1.views.lib_api')
+    def test_preview_migration_without_library_access(self, mock_lib_api):
+        """
+        Test that users without library view access get 403 Forbidden.
+        """
+        mock_lib_api.require_permission_for_library_key.side_effect = PermissionDenied(
+            "User lacks permission to view this library"
+        )
+
+        request = self.factory.get(
+            '/api/modulestore_migrator/v1/migration_preview/',
+            {
+                'target_key': 'lib:TestOrg:TestLibrary',
+                'source_key': 'course-v1:TestOrg+TestCourse+TestRun',
+            }
+        )
+        force_authenticate(request, user=self.user)
+
+        response = self.view(request)
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_preview_migration_missing_target_key(self):
+        """
+        Test that missing target_key parameter returns 400 Bad Request.
+        """
+        request = self.factory.get(
+            '/api/modulestore_migrator/v1/migration_preview/',
+            {
+                'source_key': 'course-v1:TestOrg+TestCourse+TestRun',
+            }
+        )
+        force_authenticate(request, user=self.user)
+
+        response = self.view(request)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'target' in response.data.get('error', '').lower()
+
+    def test_preview_migration_invalid_target_key(self):
+        """
+        Test that invalid target_key returns 400 Bad Request.
+        """
+        request = self.factory.get(
+            '/api/modulestore_migrator/v1/migration_preview/',
+            {
+                'target_key': 'not-a-valid-key',
+                'source_key': 'course-v1:TestOrg+TestCourse+TestRun',
+            }
+        )
+        force_authenticate(request, user=self.user)
+
+        response = self.view(request)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_preview_migration_missing_source_key(self):
+        """
+        Test that missing target_key parameter returns 400 Bad Request.
+        """
+        request = self.factory.get(
+            '/api/modulestore_migrator/v1/migration_preview/',
+            {
+                'target_key': 'lib:TestOrg:TestLibrary',
+            }
+        )
+        force_authenticate(request, user=self.user)
+
+        response = self.view(request)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'source' in response.data.get('error', '').lower()
+
+    def test_preview_migration_invalid_source_key(self):
+        """
+        Test that invalid target_key returns 400 Bad Request.
+        """
+        request = self.factory.get(
+            '/api/modulestore_migrator/v1/migration_preview/',
+            {
+                'target_key': 'lib:TestOrg:TestLibrary',
+                'source_key': 'not-a-valid-key',
+            }
+        )
+        force_authenticate(request, user=self.user)
+
+        response = self.view(request)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST

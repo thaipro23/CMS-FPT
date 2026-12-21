@@ -2,17 +2,18 @@
 Code for serializing a modulestore XBlock to OLX.
 """
 from __future__ import annotations
+
 import logging
 import os
 
 from lxml import etree
 from opaque_keys.edx.locator import LibraryLocatorV2
 
-from openedx.core.djangoapps.content_tagging.api import get_all_object_tags, TagValuesByObjectIdDict
+from openedx.core.djangoapps.content_tagging.api import TagValuesByObjectIdDict, get_all_object_tags
 from xmodule.xml_block import serialize_field
 
-from .data import StaticFile
 from . import utils
+from .data import StaticFile
 
 log = logging.getLogger(__name__)
 
@@ -49,8 +50,7 @@ class XBlockSerializer:
         runtime_supports_explicit_assets = hasattr(block.runtime, 'get_block_assets')
         if runtime_supports_explicit_assets:
             # If a block supports explicitly tracked assets, things are simple.
-            # Learning Core backed content supports this, which currently means
-            # v2 Content Libraries.
+            # openedx_content (v2 Content Libraries) currently supports this.
             self.static_files.extend(
                 block.runtime.get_block_assets(block, fetch_asset_data)
             )
@@ -79,10 +79,15 @@ class XBlockSerializer:
         else:
             olx = self._serialize_normal_block(block)
 
-        # The url_name attribute can come either because it was already in the
-        # block's field data, or because this class adds it in the calls above.
-        # However it gets set though, we can remove it here:
-        if not self.write_url_name:
+        if self.write_url_name:
+            # Handles a weird case where url_name is not part of olx.attrib even if it is
+            # set in block. Known case is with openassessment blocks.
+            if "url_name" not in olx.attrib and hasattr(block, "url_name"):
+                olx.attrib['url_name'] = block.url_name
+        else:
+            # The url_name attribute can come either because it was already in the
+            # block's field data, or because this class adds it in the calls above.
+            # However it gets set though, we can remove it here:
             olx.attrib.pop("url_name", None)
 
         # Add copied_from_block and copied_from_version attribute the XBlock's OLX node, to help identify the source of

@@ -1,5 +1,11 @@
 # CMS-FPT — snapshot nguồn
 
+## Open edX Verawood · 21/12/2026
+
+Nhánh `upgrade/verawood-fpt-20261221` từ `320efc7ae18dec68ec50f754bd04935e81d7fc58` chuyển core sang `af61671aa41e3f4365be9b1121433ed32a9a4c04`. Dùng Learning `a2ed8e6746ac0b4a103f922b935c64692dd8902a`, Tutor 22.0.5, MFE 22.1.2, Indigo 22.1.0. Unit Reset 0.4.19.post1 xử lý tranh chấp khóa khởi tạo trên PostgreSQL. Đã kiểm thử độc lập và render cấu hình. Chưa build image hoặc nâng cụm. [Các bước UAT, giới hạn và khôi phục](VERAWOOD_FPT.md).
+
+## Mốc cũ
+
 Đọc trực tiếp Git ngày **15/10/2026 (UTC)** trên `fpt-indigo-ui`, commit
 [`c68efc2fcbae18eb1f7266a0fdcfee263d693496`](https://github.com/thaipro23/CMS-FPT/commit/c68efc2fcbae18eb1f7266a0fdcfee263d693496).
 Source snapshot, không tự cập nhật theo catalog và không xác nhận deployed image.

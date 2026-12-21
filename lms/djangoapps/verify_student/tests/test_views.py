@@ -44,7 +44,9 @@ from openedx.core.djangoapps.theming.tests.test_util import with_comprehensive_t
 from openedx.core.djangoapps.user_api.accounts.api import get_account_settings
 from xmodule.modulestore import ModuleStoreEnum  # lint-amnesty, pylint: disable=wrong-import-order
 from xmodule.modulestore.django import modulestore  # lint-amnesty, pylint: disable=wrong-import-order
-from xmodule.modulestore.tests.django_utils import ModuleStoreTestCase  # lint-amnesty, pylint: disable=wrong-import-order
+from xmodule.modulestore.tests.django_utils import (
+    ModuleStoreTestCase,  # lint-amnesty, pylint: disable=wrong-import-order
+)
 from xmodule.modulestore.tests.factories import CourseFactory  # lint-amnesty, pylint: disable=wrong-import-order
 
 
@@ -858,7 +860,7 @@ class TestPayAndVerifyView(UrlResetMixin, ModuleStoreTestCase, XssTestMixin, Tes
             attempt.system_error("Error!")
 
         if status == "expired":
-            days_good_for = settings.VERIFY_STUDENT["DAYS_GOOD_FOR"]  # lint-amnesty, pylint: disable=unused-variable
+            days_good_for = settings.VERIFY_STUDENT["DAYS_GOOD_FOR"]  # lint-amnesty, pylint: disable=unused-variable  # noqa: F841
             attempt.expiration_date = now() - timedelta(days=1)
             attempt.save()
 
@@ -1181,7 +1183,7 @@ class TestCreateOrderEcommerceService(CheckoutTestMixin, ModuleStoreTestCase):
 
     def _get_checkout_args(self, patched_create_order):
         """ Assuming patched_create_order was called, return a mapping containing the call arguments."""
-        return dict(list(zip(('user', 'course_key', 'course_mode', 'processor'), patched_create_order.call_args[0])))
+        return dict(list(zip(('user', 'course_key', 'course_mode', 'processor'), patched_create_order.call_args[0])))  # noqa: B905  # pylint: disable=line-too-long
 
 
 class TestCheckoutWithEcommerceService(ModuleStoreTestCase):
@@ -1270,7 +1272,7 @@ class TestSubmitPhotosForVerification(MockS3Boto3Mixin, TestVerificationBase):
         # Since we are giving a full name, it should be written into the attempt
         # whether or not the user name was updated
         attempt = SoftwareSecurePhotoVerification.objects.get(user=self.user)
-        self.assertEqual(attempt.name, self.FULL_NAME)
+        self.assertEqual(attempt.name, self.FULL_NAME)  # noqa: PT009
 
     def test_submit_photos_sends_confirmation_email(self):
         self._submit_photos(
@@ -1460,6 +1462,7 @@ class TestSubmitPhotosForVerification(MockS3Boto3Mixin, TestVerificationBase):
         return json.loads(last_request.body)
 
 
+@ddt.ddt
 class TestPhotoVerificationResultsCallback(ModuleStoreTestCase, TestVerificationBase):
     """
     Tests for the results_callback view.
@@ -1528,6 +1531,46 @@ class TestPhotoVerificationResultsCallback(ModuleStoreTestCase, TestVerification
         )
         self.assertContains(response, 'JSON should be dict', status_code=400)
 
+    @ddt.data(
+        '<script>alert(1)</script>=',
+        '"<script>alert(1)</script>="',
+    )
+    def test_malformed_body_is_not_reflected(self, body):
+        """
+        A body that is not a JSON object is rejected without being echoed back.
+
+        This happens before the caller is authenticated, so the response must
+        not carry any of the request and must not be served as HTML.
+        """
+        response = self.client.post(
+            reverse('verify_student_results_callback'),
+            data=body,
+            content_type='text/plain',
+        )
+        assert response.status_code == 400
+        assert response['Content-Type'] == 'text/plain; charset=utf-8'
+        assert b'script' not in response.content
+
+    @ddt.data(
+        'x' * 5000,
+        '"' + 'x' * 5000 + '"',
+    )
+    def test_malformed_body_is_truncated_in_logs(self, body):
+        """
+        Only the start of a body that is not a JSON object is logged.
+        """
+        with self.assertLogs('lms.djangoapps.verify_student.views', level='ERROR') as logs:
+            response = self.client.post(
+                reverse('verify_student_results_callback'),
+                data=body,
+                content_type='text/plain',
+            )
+        assert response.status_code == 400
+        assert len(logs.records) == 1
+        message = logs.records[0].getMessage()
+        assert 'x' * 999 in message
+        assert 'x' * 1001 not in message
+
     @patch(
         'lms.djangoapps.verify_student.ssencrypt.has_valid_signature',
         mock.Mock(side_effect=mocked_has_valid_signature)
@@ -1551,6 +1594,7 @@ class TestPhotoVerificationResultsCallback(ModuleStoreTestCase, TestVerification
             HTTP_DATE='testdate'
         )
         self.assertContains(response, 'Access key invalid', status_code=400)
+        assert response['Content-Type'] == 'text/plain; charset=utf-8'
 
     @patch(
         'lms.djangoapps.verify_student.ssencrypt.has_valid_signature',
@@ -1561,7 +1605,7 @@ class TestPhotoVerificationResultsCallback(ModuleStoreTestCase, TestVerification
         Test for wrong id of Software secure verification attempt.
         """
         data = {
-            "EdX-ID": "Invalid-Id",
+            "EdX-ID": "<b>Invalid-Id</b>",
             "Result": "Testing",
             "Reason": "Testing",
             "MessageType": "Testing"
@@ -1574,7 +1618,8 @@ class TestPhotoVerificationResultsCallback(ModuleStoreTestCase, TestVerification
             HTTP_AUTHORIZATION='test BBBBBBBBBBBBBBBBBBBB:testing',
             HTTP_DATE='testdate'
         )
-        self.assertContains(response, 'edX ID Invalid-Id not found', status_code=400)
+        self.assertContains(response, 'edX ID <b>Invalid-Id</b> not found', status_code=400)
+        assert response['Content-Type'] == 'text/plain; charset=utf-8'
 
     @patch(
         'lms.djangoapps.verify_student.ssencrypt.has_valid_signature',
@@ -1582,7 +1627,7 @@ class TestPhotoVerificationResultsCallback(ModuleStoreTestCase, TestVerification
     )
     @patch('lms.djangoapps.verify_student.views.log.error')
     @patch('lms.djangoapps.verify_student.views.segment.track')
-    def test_passed_status_template(self, mock_segment_track, _mock_log_error):
+    def test_passed_status_template(self, mock_segment_track, _mock_log_error):  # noqa: PT019
         """
         Test for verification passed.
         """
@@ -1647,7 +1692,7 @@ class TestPhotoVerificationResultsCallback(ModuleStoreTestCase, TestVerification
     )
     @patch('lms.djangoapps.verify_student.views.log.error')
     @patch('lms.djangoapps.verify_student.views.segment.track')
-    def test_first_time_verification(self, mock_segment_track, _mock_log_error):
+    def test_first_time_verification(self, mock_segment_track, _mock_log_error):  # noqa: PT019
         """
         Test for verification passed if the learner does not have any previous verification
         """
@@ -1681,7 +1726,7 @@ class TestPhotoVerificationResultsCallback(ModuleStoreTestCase, TestVerification
     )
     @patch('lms.djangoapps.verify_student.views.log.error')
     @patch('lms.djangoapps.verify_student.views.segment.track')
-    def test_failed_status_template(self, mock_segment_track, _mock_log_error):
+    def test_failed_status_template(self, mock_segment_track, _mock_log_error):  # noqa: PT019
         """
         Test for failed verification.
         """
@@ -1743,7 +1788,7 @@ class TestPhotoVerificationResultsCallback(ModuleStoreTestCase, TestVerification
         """
         data = {
             "EdX-ID": self.receipt_id,
-            "Result": 'Unknown',
+            "Result": '<b>Unknown</b>',
             "Reason": 'Unknown reason',
             "MessageType": 'Unknown message'
         }
@@ -1755,7 +1800,75 @@ class TestPhotoVerificationResultsCallback(ModuleStoreTestCase, TestVerification
             HTTP_AUTHORIZATION='test BBBBBBBBBBBBBBBBBBBB:testing',
             HTTP_DATE='testdate'
         )
-        self.assertContains(response, 'Result Unknown not understood', status_code=400)
+        self.assertContains(response, 'Result <b>Unknown</b> not understood', status_code=400)
+        assert response['Content-Type'] == 'text/plain; charset=utf-8'
+
+    @patch("lms.djangoapps.verify_student.views.send_verification_status_email.delay")
+    def test_failed_status_reverify_url_uses_site_config_value(self, mock_delay):
+        """
+        When site config defines ACCOUNT_MICROFRONTEND_URL (with a trailing slash),
+        the reverify_url in the denial email context should use it and strip the slash.
+        """
+        siteconf_url = "https://accounts.siteconf.example/"
+        access_key = settings.VERIFY_STUDENT["SOFTWARE_SECURE"]["API_ACCESS_KEY"]
+
+        with patch(
+            "lms.djangoapps.verify_student.views.configuration_helpers.get_value",
+            side_effect=lambda key, default=None, *a, **k:
+                siteconf_url if key == "ACCOUNT_MICROFRONTEND_URL" else default,
+        ):
+            data = {
+                "EdX-ID": self.receipt_id,
+                "Result": "FAIL",
+                "Reason": [{"photoIdReasons": ["Not provided"]}],
+                "MessageType": "Your photo doesn't meet standards.",
+            }
+            json_data = json.dumps(data)
+            response = self.client.post(
+                reverse("verify_student_results_callback"),
+                data=json_data,
+                content_type="application/json",
+                HTTP_AUTHORIZATION=f"test {access_key}:testing",
+                HTTP_DATE="testdate",
+            )
+
+        assert response.status_code == 200
+        assert mock_delay.called
+        context = mock_delay.call_args[0][0]
+        assert context["email_vars"]["reverify_url"] == "https://accounts.siteconf.example/id-verification"
+
+    @patch("lms.djangoapps.verify_student.views.send_verification_status_email.delay")
+    def test_failed_status_reverify_url_falls_back_to_settings(self, mock_delay):
+        """
+        If site config doesn't override, reverify_url should come from
+        settings.ACCOUNT_MICROFRONTEND_URL (with trailing slash stripped).
+        """
+        fallback = "https://accounts.settings.example/"
+        access_key = settings.VERIFY_STUDENT["SOFTWARE_SECURE"]["API_ACCESS_KEY"]
+
+        with override_settings(ACCOUNT_MICROFRONTEND_URL=fallback), patch(
+            "lms.djangoapps.verify_student.views.configuration_helpers.get_value",
+            side_effect=lambda key, default=None, *a, **k: default,
+        ):
+            data = {
+                "EdX-ID": self.receipt_id,
+                "Result": "FAIL",
+                "Reason": [{"photoIdReasons": ["Not provided"]}],
+                "MessageType": "Your photo doesn't meet standards.",
+            }
+            json_data = json.dumps(data)
+            response = self.client.post(
+                reverse("verify_student_results_callback"),
+                data=json_data,
+                content_type="application/json",
+                HTTP_AUTHORIZATION=f"test {access_key}:testing",
+                HTTP_DATE="testdate",
+            )
+
+        assert response.status_code == 200
+        assert mock_delay.called
+        context = mock_delay.call_args[0][0]
+        assert context["email_vars"]["reverify_url"] == "https://accounts.settings.example/id-verification"
 
 
 class TestReverifyView(TestVerificationBase):
@@ -1886,9 +1999,9 @@ class TestPhotoURLView(TestVerificationBase):
         assert response.status_code == 200
         assert response.data['EdX-ID'] == self.receipt_id
         assert response.data['PhotoID'] == 'https://{bucket}/photo_id/{receipt_id}'\
-            .format(bucket=settings.AWS_S3_CUSTOM_DOMAIN, receipt_id=self.receipt_id)
+            .format(bucket=settings.AWS_S3_CUSTOM_DOMAIN, receipt_id=self.receipt_id)  # noqa: UP032
         assert response.data['UserPhoto'] == 'https://{bucket}/face/{receipt_id}'\
-            .format(bucket=settings.AWS_S3_CUSTOM_DOMAIN, receipt_id=self.receipt_id)
+            .format(bucket=settings.AWS_S3_CUSTOM_DOMAIN, receipt_id=self.receipt_id)  # noqa: UP032
 
     def test_photo_url_view_returns_404_if_invalid_receipt_id(self):
         url = reverse('verification_photo_urls',
@@ -1980,7 +2093,7 @@ class TestDecodeImageViews(MockS3Boto3Mixin, TestVerificationBase):
 
     @ddt.data("face", "photo_id")
     @patch.object(SoftwareSecurePhotoVerification, '_get_image_from_storage')
-    def test_download_image_response(self, img_type, _mock_get_storage):
+    def test_download_image_response(self, img_type, _mock_get_storage):  # noqa: PT019
         _mock_get_storage.return_value = encrypt_and_encode(
             b'\xd7m\xf8',
             codecs.decode(settings.VERIFY_STUDENT["SOFTWARE_SECURE"]["FACE_IMAGE_AES_KEY"], "hex")
@@ -2042,7 +2155,7 @@ class TestDecodeImageViews(MockS3Boto3Mixin, TestVerificationBase):
 
     @ddt.data("face", "photo_id")
     @patch.object(SoftwareSecurePhotoVerification, '_get_image_from_storage')
-    def test_404_for_decryption_error(self, img_type, _mock_get_storage):
+    def test_404_for_decryption_error(self, img_type, _mock_get_storage):  # noqa: PT019
         _mock_get_storage.return_value = None
         # create verification with no img data
         attempt = SoftwareSecurePhotoVerification(

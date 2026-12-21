@@ -6,17 +6,23 @@ Django module container for classes and operations related to the "Course Block"
 import json
 import logging
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import dateutil.parser
 import requests
 from django.conf import settings
 from django.core.validators import validate_email
-from edx_toggles.toggles import SettingDictToggle
+from edx_toggles.toggles import SettingToggle
 from lazy import lazy
 from lxml import etree
 from path import Path as path
-from pytz import utc
-from xblock.fields import Boolean, Dict, Float, Integer, List, Scope, String
+from xblock.fields import Boolean, Date, Dict, Float, Integer, List, Scope, String
+
+from openedx.core.djangoapps.video_config.sharing import (
+    COURSE_VIDEO_SHARING_ALL_VIDEOS,
+    COURSE_VIDEO_SHARING_NONE,
+    COURSE_VIDEO_SHARING_PER_VIDEO,
+)
 from openedx.core.djangoapps.video_pipeline.models import VideoUploadsEnabledByDefault
 from openedx.core.lib.license import LicenseMixin
 from openedx.core.lib.teams_config import TeamsConfig  # lint-amnesty, pylint: disable=unused-import
@@ -27,7 +33,6 @@ from xmodule.graders import grader_from_conf
 from xmodule.seq_block import SequenceBlock
 from xmodule.tabs import CourseTabList, InvalidTabsException
 
-from .fields import Date
 from .modulestore.exceptions import InvalidProctoringProvider
 
 log = logging.getLogger(__name__)
@@ -55,11 +60,8 @@ COURSE_VISIBILITY_PRIVATE = 'private'
 COURSE_VISIBILITY_PUBLIC_OUTLINE = 'public_outline'
 COURSE_VISIBILITY_PUBLIC = 'public'
 
-COURSE_VIDEO_SHARING_PER_VIDEO = 'per-video'
-COURSE_VIDEO_SHARING_ALL_VIDEOS = 'all-on'
-COURSE_VIDEO_SHARING_NONE = 'all-off'
-# .. toggle_name: FEATURES['CREATE_COURSE_WITH_DEFAULT_ENROLLMENT_START_DATE']
-# .. toggle_implementation: SettingDictToggle
+# .. toggle_name: CREATE_COURSE_WITH_DEFAULT_ENROLLMENT_START_DATE
+# .. toggle_implementation: SettingToggle
 # .. toggle_default: False
 # .. toggle_description: The default behavior, when this is disabled, is that a newly created course has no
 #   enrollment_start date set. When the feature is enabled - the newly created courses will have the
@@ -70,8 +72,8 @@ COURSE_VIDEO_SHARING_NONE = 'all-off'
 #   the newly created (empty) course from appearing in the course listing.
 # .. toggle_use_cases: open_edx
 # .. toggle_creation_date: 2023-06-22
-CREATE_COURSE_WITH_DEFAULT_ENROLLMENT_START_DATE = SettingDictToggle(
-    "FEATURES", "CREATE_COURSE_WITH_DEFAULT_ENROLLMENT_START_DATE", default=False, module_name=__name__
+CREATE_COURSE_WITH_DEFAULT_ENROLLMENT_START_DATE = SettingToggle(
+    "CREATE_COURSE_WITH_DEFAULT_ENROLLMENT_START_DATE", default=False, module_name=__name__
 )
 
 
@@ -162,11 +164,11 @@ class Textbook:  # lint-amnesty, pylint: disable=missing-class-docstring
             # see if we already fetched this
             if toc_url in _cached_toc:
                 (table_of_contents, timestamp) = _cached_toc[toc_url]
-                age = datetime.now(utc) - timestamp
+                age = datetime.now(ZoneInfo("UTC")) - timestamp
                 # expire every 10 minutes
                 if age.seconds < 600:
                     return table_of_contents
-        except Exception as err:  # lint-amnesty, pylint: disable=broad-except, unused-variable
+        except Exception as err:  # lint-amnesty, pylint: disable=broad-except, unused-variable  # noqa: F841
             pass
 
         # Get the table of contents from S3
@@ -176,7 +178,7 @@ class Textbook:  # lint-amnesty, pylint: disable=missing-class-docstring
         except Exception as err:
             msg = f'Error {err}: Unable to retrieve textbook table of contents at {toc_url}'
             log.error(msg)
-            raise Exception(msg)  # lint-amnesty, pylint: disable=raise-missing-from
+            raise Exception(msg)  # lint-amnesty, pylint: disable=raise-missing-from  # noqa: B904
 
         # TOC is XML. Parse it
         try:
@@ -184,7 +186,7 @@ class Textbook:  # lint-amnesty, pylint: disable=missing-class-docstring
         except Exception as err:
             msg = f'Error {err}: Unable to parse XML for textbook table of contents at {toc_url}'
             log.error(msg)
-            raise Exception(msg)  # lint-amnesty, pylint: disable=raise-missing-from
+            raise Exception(msg)  # lint-amnesty, pylint: disable=raise-missing-from  # noqa: B904
 
         return table_of_contents
 
@@ -281,7 +283,10 @@ class ProctoringProvider(String):
         return default
 
 
-def get_available_providers():  # lint-amnesty, pylint: disable=missing-function-docstring
+def get_available_providers() -> list[str]:
+    """
+    Return list of available proctoring providers.
+    """
     proctoring_backend_settings = getattr(
         settings,
         'PROCTORING_BACKENDS',
@@ -292,6 +297,24 @@ def get_available_providers():  # lint-amnesty, pylint: disable=missing-function
     available_providers.append('lti_external')
     available_providers.sort()
     return available_providers
+
+
+def get_requires_escalation_email_providers() -> list[str]:
+    """
+    Return list of available proctoring providers that require an escalation email.
+    """
+    requires_escalation_email_providers = [
+        provider
+        for provider in settings.PROCTORING_BACKENDS
+        if provider != "DEFAULT"
+        and settings.PROCTORING_BACKENDS[provider].get(
+            "requires_escalation_email", False
+        )
+    ]
+    # Add lti_external unconditionally since it always requires an escalation email
+    requires_escalation_email_providers.append('lti_external')
+    requires_escalation_email_providers.sort()
+    return requires_escalation_email_providers
 
 
 class TeamsConfigField(Dict):
@@ -450,14 +473,6 @@ class CourseFields:  # lint-amnesty, pylint: disable=missing-class-docstring
         help=_(
             "Enter policy keys and values to enable the cohort feature, define automated student assignment to "
             "groups, or identify any course-wide discussion topics as private to cohort members."
-        ),
-        scope=Scope.settings
-    )
-    is_new = Boolean(
-        display_name=_("Course Is New"),
-        help=_(
-            "Enter true or false. If true, the course appears in the list of new courses, and a New! "
-            "badge temporarily appears next to the course image."
         ),
         scope=Scope.settings
     )
@@ -876,9 +891,9 @@ class CourseFields:  # lint-amnesty, pylint: disable=missing-class-docstring
     )
 
     proctoring_escalation_email = EmailString(
-        display_name=_("Proctortrack Exam Escalation Contact"),
+        display_name=_("Proctoring Exam Escalation Contact"),
         help=_(
-            "Required if 'proctortrack' is selected as your proctoring provider. "
+            "Required if 'requires_escalation_email' is set in the proctoring backend."
             "Enter an email address to be contacted by the support team whenever there are escalations "
             "(e.g. appeals, delayed reviews, etc.)."
         ),
@@ -1113,7 +1128,7 @@ class CourseBlock(
             if not getattr(self, "tabs", []):
                 CourseTabList.initialize_default(self)
         except InvalidTabsException as err:
-            raise type(err)(f'{str(err)} For course: {str(self.id)}')  # lint-amnesty, pylint: disable=line-too-long
+            raise type(err)(f'{str(err)} For course: {str(self.id)}')  # lint-amnesty, pylint: disable=line-too-long  # noqa: B904
 
     def set_grading_policy(self, course_policy):
         """
@@ -1368,32 +1383,6 @@ class CourseBlock(
         return bool(config.get("always_cohort_inline_discussions", False))
 
     @property
-    def is_newish(self):
-        """
-        Returns if the course has been flagged as new. If
-        there is no flag, return a heuristic value considering the
-        announcement and the start dates.
-        """
-        flag = self.is_new
-        if flag is None:
-            # Use a heuristic if the course has not been flagged
-            announcement, start, now = course_metadata_utils.sorting_dates(
-                self.start, self.advertised_start, self.announcement
-            )
-            if announcement and (now - announcement).days < 30:
-                # The course has been announced for less that month
-                return True
-            elif (now - start).days < 1:
-                # The course has not started yet
-                return True
-            else:
-                return False
-        elif isinstance(flag, str):
-            return flag.lower() in ['true', 'yes', 'y']
-        else:
-            return bool(flag)
-
-    @property
     def sorting_score(self):
         """
         Returns a tuple that can be used to sort the courses according
@@ -1463,7 +1452,7 @@ class CourseBlock(
 
         blackouts = self.get_discussion_blackout_datetimes()
         posting_restrictions = self.discussions_settings.get('posting_restrictions', 'disabled')
-        now = datetime.now(utc)
+        now = datetime.now(ZoneInfo("UTC"))
 
         if posting_restrictions == 'enabled':
             return False
@@ -1579,7 +1568,7 @@ class CourseBlock(
         """
         if not self.start:
             return False
-        return datetime.now(utc) <= self.start
+        return datetime.now(ZoneInfo("UTC")) <= self.start
 
 
 class CourseSummary:
@@ -1648,9 +1637,9 @@ class CourseSummary:
             return course_metadata_utils.has_course_ended(self.end)
         except TypeError as e:
             log.warning(
-                "Course '{course_id}' has an improperly formatted end date '{end_date}'. Error: '{err}'.".format(
+                "Course '{course_id}' has an improperly formatted end date '{end_date}'. Error: '{err}'.".format(  # noqa: UP032  # pylint: disable=line-too-long
                     course_id=str(self.id), end_date=self.end, err=e
                 )
             )
-            modified_end = self.end.replace(tzinfo=utc)
+            modified_end = self.end.replace(tzinfo=ZoneInfo("UTC"))
             return course_metadata_utils.has_course_ended(modified_end)

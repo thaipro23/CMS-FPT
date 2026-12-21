@@ -21,7 +21,7 @@ for script in \
   scripts/fpt-ui-validate-static.sh \
   scripts/fpt-ui-validate-polish.sh \
   scripts/fpt-ui-validate-homepage-slider.sh \
-  scripts/fpt-ulmo-upgrade.sh
+  scripts/fpt-verawood-upgrade.sh
 do
   bash -n "$script"
 done

@@ -10,6 +10,7 @@ import pytz
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.http import Http404, HttpResponseRedirect, HttpResponseServerError
+from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils.html import escape
 from django.utils.translation import gettext as _
@@ -17,9 +18,9 @@ from django.utils.translation import gettext_noop
 from django.views.decorators.cache import cache_control
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST
+from edx_django_utils.plugins import get_plugins_view_context
 from edx_proctoring.api import does_backend_support_onboarding
 from edx_when.api import is_enabled_for_course
-from edx_django_utils.plugins import get_plugins_view_context
 from opaque_keys import InvalidKeyError
 from opaque_keys.edx.keys import CourseKey
 from openedx_filters.learning.filters import InstructorDashboardRenderStarted
@@ -31,22 +32,17 @@ from common.djangoapps.student.roles import (
     CourseFinanceAdminRole,
     CourseInstructorRole,
     CourseSalesAdminRole,
-    CourseStaffRole
+    CourseStaffRole,
 )
 from common.djangoapps.util.json_request import JsonResponse
+from common.djangoapps.util.proctoring import requires_escalation_email
 from lms.djangoapps.bulk_email.api import is_bulk_email_feature_enabled
 from lms.djangoapps.bulk_email.models_api import is_bulk_email_disabled_for_course
 from lms.djangoapps.certificates import api as certs_api
 from lms.djangoapps.certificates.data import CertificateStatuses
-from lms.djangoapps.certificates.models import (
-    CertificateGenerationConfiguration,
-    CertificateGenerationHistory,
-    CertificateInvalidation,
-    GeneratedCertificate
-)
 from lms.djangoapps.courseware.access import has_access
-from lms.djangoapps.courseware.courses import get_studio_url
 from lms.djangoapps.courseware.block_render import get_block_by_usage_id
+from lms.djangoapps.courseware.courses import get_studio_url
 from lms.djangoapps.courseware.masquerade import get_masquerade_role
 from lms.djangoapps.discussion.django_comment_client.utils import has_forum_access
 from lms.djangoapps.grades.api import is_writable_gradebook_enabled
@@ -63,7 +59,7 @@ from xmodule.modulestore.django import modulestore  # lint-amnesty, pylint: disa
 from xmodule.tabs import CourseTab  # lint-amnesty, pylint: disable=wrong-import-order
 
 from .. import permissions
-from ..toggles import data_download_v2_is_enabled
+from ..toggles import data_download_v2_is_enabled, legacy_instructor_dashboard
 from .tools import get_units_with_due_date, title_or_url
 
 log = logging.getLogger(__name__)
@@ -79,6 +75,17 @@ class InstructorDashboardTab(CourseTab):
     view_name = "instructor_dashboard"
     is_dynamic = True    # The "Instructor" tab is instead dynamically added when it is enabled
     priority = 300
+
+    def __init__(self, tab_dict):
+        # Customize link function to support both legacy dashboard and new MFE tab response based on feature flag
+        def link_func(course, reverse_func):
+            if not legacy_instructor_dashboard():
+                return get_instructor_dashboard_url(course.id)
+            else:
+                return reverse_func(self.view_name, args=[str(course.id)])
+
+        tab_dict['link_func'] = link_func
+        super().__init__(tab_dict)
 
     @classmethod
     def is_enabled(cls, course, user=None):
@@ -102,6 +109,23 @@ def show_analytics_dashboard_message(course_key):
         return settings.ANALYTICS_DASHBOARD_URL and ccx_analytics_enabled
 
     return settings.ANALYTICS_DASHBOARD_URL
+
+
+def get_analytics_dashboard_message(course_key):
+    """
+    Returns the analytics dashboard message for the given course key.
+    """
+    # Construct a URL to the external analytics dashboard
+    analytics_dashboard_url = f'{settings.ANALYTICS_DASHBOARD_URL}/courses/{str(course_key)}'
+    link_start = HTML("<a href=\"{}\" rel=\"noopener\" target=\"_blank\">").format(analytics_dashboard_url)
+    analytics_dashboard_message = _(
+        "To gain insights into student enrollment and participation {link_start}"
+        "visit {analytics_dashboard_name}, our new course analytics product{link_end}."
+    )
+    analytics_dashboard_message = Text(analytics_dashboard_message).format(
+        link_start=link_start, link_end=HTML("</a>"), analytics_dashboard_name=settings.ANALYTICS_DASHBOARD_NAME)
+
+    return analytics_dashboard_message
 
 
 @ensure_csrf_cookie
@@ -132,6 +156,13 @@ def instructor_dashboard_2(request, course_id):  # lint-amnesty, pylint: disable
     if not request.user.has_perm(permissions.VIEW_DASHBOARD, course_key):
         raise Http404()
 
+    # With new instructor dashboard we need to redirect them to it instead of rendering the old one,
+    # but we still want to check if they have access to view the dashboard before redirecting.
+    if not legacy_instructor_dashboard():
+        return redirect(get_instructor_dashboard_url(course_key))
+
+    # WHEN DEPR-38432 is picked up the legacy dashboard may be removed
+
     sections = []
     if access['staff']:
         sections_content = [
@@ -150,15 +181,7 @@ def instructor_dashboard_2(request, course_id):  # lint-amnesty, pylint: disable
 
     analytics_dashboard_message = None
     if show_analytics_dashboard_message(course_key) and (access['staff'] or access['instructor']):
-        # Construct a URL to the external analytics dashboard
-        analytics_dashboard_url = f'{settings.ANALYTICS_DASHBOARD_URL}/courses/{str(course_key)}'
-        link_start = HTML("<a href=\"{}\" rel=\"noopener\" target=\"_blank\">").format(analytics_dashboard_url)
-        analytics_dashboard_message = _(
-            "To gain insights into student enrollment and participation {link_start}"
-            "visit {analytics_dashboard_name}, our new course analytics product{link_end}."
-        )
-        analytics_dashboard_message = Text(analytics_dashboard_message).format(
-            link_start=link_start, link_end=HTML("</a>"), analytics_dashboard_name=settings.ANALYTICS_DASHBOARD_NAME)
+        analytics_dashboard_message = get_analytics_dashboard_message(course_key)
 
         # Temporarily show the "Analytics" section until we have a better way of linking to Insights
         sections.append(_section_analytics(course, access))
@@ -167,7 +190,7 @@ def instructor_dashboard_2(request, course_id):  # lint-amnesty, pylint: disable
     course_mode_has_price = False  # lint-amnesty, pylint: disable=unused-variable
     paid_modes = CourseMode.paid_modes_for_course(course_key)
     if len(paid_modes) == 1:
-        course_mode_has_price = True
+        course_mode_has_price = True  # noqa: F841
     elif len(paid_modes) > 1:
         log.error(
             "Course %s has %s course modes with payment options. Course must only have "
@@ -204,7 +227,7 @@ def instructor_dashboard_2(request, course_id):  # lint-amnesty, pylint: disable
     # This is used to generate example certificates
     # and enable self-generated certificates for a course.
     # Note: This is hidden for all CCXs
-    certs_enabled = CertificateGenerationConfiguration.current().enabled and not hasattr(course_key, 'ccx')
+    certs_enabled = certs_api.is_certificate_generation_enabled() and not hasattr(course_key, 'ccx')
     certs_instructor_enabled = settings.FEATURES.get('ENABLE_CERTIFICATES_INSTRUCTOR_MANAGE', False)
 
     if certs_enabled and (access['admin'] or (access['instructor'] and certs_instructor_enabled)):
@@ -241,7 +264,7 @@ def instructor_dashboard_2(request, course_id):  # lint-amnesty, pylint: disable
         kwargs={'course_id': str(course_key)}
     )
 
-    certificate_invalidations = CertificateInvalidation.get_certificate_invalidations(course_key)
+    certificate_invalidations = certs_api.get_cert_invalidations_for_course(course_key)
 
     context = {
         'course': course,
@@ -312,7 +335,7 @@ def _section_special_exams(course, access):
     else:
         # Only call does_backend_support_onboarding if not using an LTI proctoring provider
         show_onboarding = does_backend_support_onboarding(course.proctoring_provider)
-        if proctoring_provider == 'proctortrack':
+        if requires_escalation_email(course.proctoring_provider):
             escalation_email = course.proctoring_escalation_email
         from edx_proctoring.api import is_backend_dashboard_available
         show_dashboard = is_backend_dashboard_available(course_key)
@@ -366,7 +389,7 @@ def _section_certificates(course):
     instructor_generation_enabled = settings.FEATURES.get('CERTIFICATES_INSTRUCTOR_GENERATION', False)
     certificate_statuses_with_count = {
         certificate['status']: certificate['count']
-        for certificate in GeneratedCertificate.get_unique_statuses(course_key=course.id)
+        for certificate in certs_api.get_unique_certificate_statuses(course.id)
     }
 
     return {
@@ -382,7 +405,7 @@ def _section_certificates(course):
         'certificate_statuses_with_count': certificate_statuses_with_count,
         'status': CertificateStatuses,
         'certificate_generation_history':
-            CertificateGenerationHistory.objects.filter(course_id=course.id).order_by("-created"),
+            certs_api.get_cert_history_for_course_id(course_id=course.id).order_by("-created"),
         'urls': {
             'enable_certificate_generation': reverse(
                 'certificate_task',
@@ -818,3 +841,11 @@ def is_ecommerce_course(course_key):
     """
     sku_count = len([mode.sku for mode in CourseMode.modes_for_course(course_key) if mode.sku])
     return sku_count > 0
+
+
+def get_instructor_dashboard_url(course_key: CourseKey) -> str:
+    """
+    Gets instructor microfrontend URL for the current course locator.
+    """
+    mfe_base_url = settings.INSTRUCTOR_MICROFRONTEND_URL
+    return f'{mfe_base_url}/{course_key}'

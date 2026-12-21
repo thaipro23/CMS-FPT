@@ -18,13 +18,13 @@ ASSET_DIR="$REPO_ROOT/fpt_indigo_ui/assets"
 LEGACY_ASSET_DIR="$REPO_ROOT/tutor-plugins/fpt-assets"
 FPT_PLUGIN="$REPO_ROOT/tutor-plugins/fpt_indigo_ui.py"
 ALLOW_UNTESTED_BASELINE="${FPT_UI_ALLOW_UNTESTED_BASELINE:-0}"
-EXPECTED_COMMON_VERSION="release/ulmo.4"
-EXPECTED_TUTOR_VERSION="21.0.9"
-EXPECTED_TUTOR_MFE_VERSION="21.0.2"
-EXPECTED_TUTOR_INDIGO_VERSION="21.2.1"
-EXPECTED_ULMO4_COMMIT="46c543590c78aa1bfa846d47a4f1c5c6ec388490"
+EXPECTED_COMMON_VERSION="release/verawood.2"
+EXPECTED_TUTOR_VERSION="22.0.5"
+EXPECTED_TUTOR_MFE_VERSION="22.1.2"
+EXPECTED_TUTOR_INDIGO_VERSION="22.1.0"
+EXPECTED_VERAWOOD_COMMIT="af61671aa41e3f4365be9b1121433ed32a9a4c04"
 LEARNING_REPO="${FPT_LEARNING_REPO:-/opt/openedx/frontend-app-learning}"
-LEARNING_BRANCH="${FPT_LEARNING_BRANCH:-mfe-unit-reset-runtime-clean}"
+LEARNING_BRANCH="${FPT_LEARNING_BRANCH:-upgrade/verawood-fpt-20261221}"
 SKIP_LEARNING_GUARD="${FPT_UI_SKIP_LEARNING_GUARD:-0}"
 
 log "Repository: $REPO_ROOT"
@@ -41,10 +41,10 @@ log "Open edX common version: ${COMMON_VERSION:-unknown}"
 log "Tutor version: ${TUTOR_VERSION_RAW:-unknown}"
 
 if [ "$ALLOW_UNTESTED_BASELINE" != "1" ]; then
-  [ "$COMMON_VERSION" = "$EXPECTED_COMMON_VERSION" ] || fail "FPT UI is validated for OPENEDX_COMMON_VERSION=$EXPECTED_COMMON_VERSION, found '${COMMON_VERSION:-unknown}'. Run scripts/fpt-ulmo-upgrade.sh before building."
+  [ "$COMMON_VERSION" = "$EXPECTED_COMMON_VERSION" ] || fail "FPT UI requires OPENEDX_COMMON_VERSION=$EXPECTED_COMMON_VERSION, found '${COMMON_VERSION:-unknown}'. Run scripts/fpt-verawood-upgrade.sh before building."
   case "$TUTOR_VERSION_RAW" in
     *"$EXPECTED_TUTOR_VERSION"*) ;;
-    *) fail "FPT UI is validated on Tutor $EXPECTED_TUTOR_VERSION, found '${TUTOR_VERSION_RAW:-unknown}'. Run scripts/fpt-ulmo-upgrade.sh before building." ;;
+    *) fail "FPT UI requires Tutor $EXPECTED_TUTOR_VERSION, found '${TUTOR_VERSION_RAW:-unknown}'. Run scripts/fpt-verawood-upgrade.sh before building." ;;
   esac
 
   python - "$EXPECTED_TUTOR_MFE_VERSION" "$EXPECTED_TUTOR_INDIGO_VERSION" <<'PYVERS'
@@ -61,8 +61,9 @@ for package, wanted in expected.items():
     print(f'[fpt-ui] {package}={actual} PASS')
 PYVERS
 
-  git -C "$REPO_ROOT" merge-base --is-ancestor "$EXPECTED_ULMO4_COMMIT" HEAD || fail "Checked-out FPT branch does not contain the official release/ulmo.4 baseline commit $EXPECTED_ULMO4_COMMIT. Pull the latest fpt-indigo-ui before building."
-  log "Open edX release/ulmo.4 ancestry PASS"
+  [ "$(tutor config printvalue EDX_PLATFORM_VERSION)" = "$EXPECTED_VERAWOOD_COMMIT" ] || fail "Run scripts/fpt-verawood-upgrade.sh in the isolated build environment first"
+  git -C "$REPO_ROOT" merge-base --is-ancestor "$EXPECTED_VERAWOOD_COMMIT" HEAD || fail "Checked-out FPT branch does not contain the official release/verawood.2 baseline commit $EXPECTED_VERAWOOD_COMMIT. Fetch the Verawood branch with its full history before building."
+  log "Open edX release/verawood.2 ancestry PASS"
 else
   warn "FPT_UI_ALLOW_UNTESTED_BASELINE=1: baseline compatibility guards are bypassed"
 fi
@@ -131,9 +132,9 @@ for marker in (
     if marker not in authn:
         raise SystemExit(f'canonical Authn marker is missing: {marker}')
 if authn.count("import React from 'react';") != 3:
-    raise SystemExit('all three Ulmo Authn layouts must preserve explicit React imports')
+    raise SystemExit('all three Verawood Authn layouts must preserve explicit React imports')
 if authn.count('<img className="fpt-auth-logo fpt-auth-logo--white"') != 3:
-    raise SystemExit('all three Ulmo Authn layouts must render exactly one white logo')
+    raise SystemExit('all three Verawood Authn layouts must render exactly one white logo')
 if 'getConfig().LMS_BASE_URL || window.location.origin' not in authn:
     raise SystemExit('Authn white logo URL is missing the same-origin fallback')
 if "for (const forbidden of ['sign-in-form', 'PasswordField', 'loginRequest', 'forgot-password'])" not in authn:
@@ -157,11 +158,12 @@ PYGUARD
 # into a build-time source mount for APPNAME. Preserve the custom Learning MFE
 # so rebuilding the shared mfe image cannot silently drop Unit Reset.
 if [ "$SKIP_LEARNING_GUARD" != "1" ]; then
-  [ -d "$LEARNING_REPO/.git" ] || fail "Custom Learning repo not found at $LEARNING_REPO. Set FPT_LEARNING_REPO to the correct path, or FPT_UI_SKIP_LEARNING_GUARD=1 only for an intentional test without Unit Reset."
+  [ -e "$LEARNING_REPO/.git" ] || fail "Custom Learning repo not found at $LEARNING_REPO. Set FPT_LEARNING_REPO to the correct path, or FPT_UI_SKIP_LEARNING_GUARD=1 only for an intentional test without Unit Reset."
   [ "$(basename "$LEARNING_REPO")" = "frontend-app-learning" ] || fail "Learning repo directory must be named frontend-app-learning for Tutor-MFE build mounts: $LEARNING_REPO"
   LEARNING_REPO_REAL="$(readlink -f "$LEARNING_REPO")"
   LEARNING_CURRENT_BRANCH="$(git -C "$LEARNING_REPO" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
   [ "$LEARNING_CURRENT_BRANCH" = "$LEARNING_BRANCH" ] || fail "Learning repo must be on '$LEARNING_BRANCH', found '${LEARNING_CURRENT_BRANCH:-unknown}'"
+  [ "$(git -C "$LEARNING_REPO" rev-parse 'HEAD^{tree}')" = "1fc8ad8b2bde99316e673c90a20726757aa3dcd9" ] || fail "Use the reviewed Verawood Learning tree with Unit Reset (a2ed8e6746)"
   if ! git -C "$LEARNING_REPO" diff --quiet || ! git -C "$LEARNING_REPO" diff --cached --quiet; then
     fail "Learning repo has tracked local modifications. Commit/stash them before rebuilding the shared MFE image."
   fi
@@ -205,7 +207,7 @@ if [ "$SKIP_LEARNING_GUARD" != "1" ]; then
 fi
 
 mkdir -p "$PLUGIN_ROOT"
-for plugin in openedx_connector openedx_unit_reset fpt_indigo_ui; do
+for plugin in openedx_connector openedx_unit_reset fpt_auth fpt_indigo_ui; do
   src="$REPO_ROOT/tutor-plugins/$plugin.py"
   dst="$PLUGIN_ROOT/$plugin.py"
   [ -f "$src" ] || fail "Missing Tutor plugin source: $src"
@@ -233,24 +235,23 @@ tutor config save
 if [ "$SKIP_LEARNING_GUARD" != "1" ]; then
   MOUNTS_CHECK_FILE="$(mktemp)"
   tutor mounts list > "$MOUNTS_CHECK_FILE"
-  python - "$MOUNTS_CHECK_FILE" "$LEARNING_REPO_REAL" <<'PYMOUNTS'
+  python - "$MOUNTS_CHECK_FILE" "$LEARNING_REPO_REAL" "$REPO_ROOT_REAL" <<'PYMOUNTS'
 from pathlib import Path
 import os
 import sys
 import yaml
 
 entries = yaml.safe_load(Path(sys.argv[1]).read_text(encoding='utf-8')) or []
-expected = os.path.realpath(sys.argv[2])
-for entry in entries:
-    name = entry.get('name') if isinstance(entry, dict) else None
-    if not name or os.path.realpath(str(name)) != expected:
-        continue
-    build_mounts = entry.get('build_mounts') or []
-    if any(item.get('image') == 'mfe' and item.get('context') == 'learning-src' for item in build_mounts if isinstance(item, dict)):
-        print('[fpt-ui] Learning build mount mfe -> learning-src PASS')
-        break
-else:
-    raise SystemExit('Custom Learning mount is not mapped to MFE build context learning-src')
+platform = os.path.realpath(sys.argv[3])
+for image, context, expected in (
+    ('openedx', 'edx-platform', platform), ('mfe', 'learning-src', os.path.realpath(sys.argv[2]))
+):
+    paths = [os.path.realpath(str(e.get('name'))) for e in entries
+             if any(m.get('image') == image and m.get('context') == context
+                    for m in e.get('build_mounts', []) or [])]
+    if paths != [expected]:
+        raise SystemExit(f'Expected a unique {image} -> {context} build mount at {expected}, found {paths}')
+    print(f'[fpt-ui] {image} -> {context} build mount PASS')
 PYMOUNTS
   rm -f "$MOUNTS_CHECK_FILE"
 fi
@@ -266,6 +267,7 @@ log "Rendered LMS MFE configuration PASS"
 GENERATED_OPENEDX="$TUTOR_ROOT/env/build/openedx/Dockerfile"
 [ -f "$GENERATED_OPENEDX" ] || fail "Generated Open edX Dockerfile not found: $GENERATED_OPENEDX"
 
+grep -Fq '/openedx/edx-platform/openedx_fpt_auth' "$GENERATED_OPENEDX" || fail "FEID plugin missing in build"
 COPY_COUNT="$(grep -Fc 'COPY --from=edx-platform /fpt_indigo_ui/assets/' "$GENERATED_OPENEDX" || true)"
 [ "$COPY_COUNT" -eq 11 ] || fail "Expected 11 vendored FPT asset COPY statements (5 base + 6 slider), found $COPY_COUNT"
 
@@ -288,8 +290,8 @@ grep -Fq 'const FptHeaderLogo' "$MFE_ENV_CONFIG" || fail "Generated MFE env.conf
 grep -Fq 'const FptFooter' "$MFE_ENV_CONFIG" || fail "Generated MFE env.config.jsx is missing FPT footer runtime"
 grep -Fq 'const FptLearnerBanner' "$MFE_ENV_CONFIG" || fail "Generated MFE env.config.jsx is missing FPT learner banner runtime"
 grep -Fq "org.openedx.frontend.layout.learning_header_actions.v1" "$MFE_ENV_CONFIG" || fail "Generated MFE config is missing the Learning presence slot"
-grep -Fq "org.openedx.frontend.layout.studio_header_search_button_slot.v1" "$MFE_ENV_CONFIG" || fail "Generated MFE config is missing the Ulmo.4 Authoring presence slot"
-grep -Fq "org.openedx.frontend.layout.header_desktop_secondary_menu.v1" "$MFE_ENV_CONFIG" || fail "Generated MFE config is missing the Ulmo.4 standard header presence slot"
+grep -Fq "org.openedx.frontend.layout.studio_header_search_button_slot.v1" "$MFE_ENV_CONFIG" || fail "Generated MFE config is missing the Verawood Authoring presence slot"
+grep -Fq "org.openedx.frontend.layout.header_desktop_secondary_menu.v1" "$MFE_ENV_CONFIG" || fail "Generated MFE config is missing the Verawood standard header presence slot"
 if grep -Fq "org.openedx.frontend.layout.header_desktop_secondary_menu.v2" "$MFE_ENV_CONFIG"; then
   fail "Generated MFE config contains the unsupported standard header v2 slot"
 fi
@@ -320,7 +322,7 @@ grep -Fq 'COURSE_IMPORT_EXPORT_STORAGE = USER_TASKS_ARTIFACT_STORAGE' "$GENERATE
 log "Rendered CMS artifact-proxy configuration PASS"
 
 if [ "$ALLOW_UNTESTED_BASELINE" != "1" ]; then
-  grep -Fq 'ADD --keep-git-dir=true https://github.com/openedx/frontend-app-authn.git#release/ulmo.4 .' "$MFE_DOCKERFILE" || fail "Generated MFE Dockerfile is not sourcing Authn from release/ulmo.4"
+  grep -Fq 'ADD --keep-git-dir=true https://github.com/openedx/frontend-app-authn.git#release/verawood.2 .' "$MFE_DOCKERFILE" || fail "Generated MFE Dockerfile is not sourcing Authn from release/verawood.2"
 fi
 
 python - "$MFE_DOCKERFILE" <<'PYORDER'
@@ -329,7 +331,7 @@ import sys
 
 text = Path(sys.argv[1]).read_text(encoding='utf-8')
 common = text.find('######## authn (common)')
-source_copy = text.find('COPY --from=authn-src / /openedx/app', common)
+source_copy = text.find('--from=authn-src / /openedx/app', common)
 canonical = text.find('FPT_AUTHN_CANONICAL_V1', common)
 dev = text.find('######## authn (dev)', common)
 if min(common, source_copy, canonical, dev) < 0:
@@ -340,4 +342,4 @@ print('[fpt-ui] Generated canonical Authn ordering PASS')
 PYORDER
 
 log "Generated MFE Dockerfile verified: $MFE_DOCKERFILE"
-log "Setup OK: Ulmo.4/Tutor 21.0.9 baseline, clean source, rendered config, Unit Reset Learning build mount, plugins linked, assets vendored, canonical Authn verified"
+log "Setup OK: Verawood/Tutor 22.0.5 baseline, clean source, rendered config, Unit Reset Learning build mount, plugins linked, assets vendored, canonical Authn verified"

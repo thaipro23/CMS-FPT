@@ -4,7 +4,6 @@ Tests for Blocks Views
 
 
 import json
-import unittest
 from unittest.mock import call, patch
 
 import ddt
@@ -18,8 +17,11 @@ from oauth2_provider import models as dot_models
 from common.djangoapps.student.tests.factories import UserFactory
 from common.djangoapps.third_party_auth.tests.utils import ThirdPartyOAuthTestMixin, ThirdPartyOAuthTestMixinGoogle
 from openedx.core.djangoapps.oauth_dispatch.toggles import DISABLE_JWT_FOR_MOBILE
+from openedx.core.djangolib.testing.utils import skip_unless_lms
 
+from .. import adapters, models, views
 from . import mixins
+from .constants import DUMMY_REDIRECT_URL
 
 # NOTE (CCB): We use this feature flag in a roundabout way to determine if the oauth_dispatch app is installed
 # in the current service--LMS or Studio. Normally we would check if settings.ROOT_URLCONF == 'lms.urls'; however,
@@ -29,13 +31,7 @@ from . import mixins
 # NOTE (BJM): As of Django 1.9 we also can't import models for apps which aren't in INSTALLED_APPS, so making all of
 # these imports conditional except mixins, which doesn't currently import forbidden models, and is needed at test
 # discovery time.
-OAUTH_PROVIDER_ENABLED = settings.FEATURES.get('ENABLE_OAUTH2_PROVIDER')
 
-if OAUTH_PROVIDER_ENABLED:
-    from .constants import DUMMY_REDIRECT_URL
-    from .. import adapters
-    from .. import models
-    from .. import views
 
 
 class AccessTokenLoginMixin:
@@ -59,7 +55,7 @@ class AccessTokenLoginMixin:
 
         return self.client.post(
             self.login_with_access_token_url,
-            HTTP_AUTHORIZATION=f"Bearer {access_token if access_token else self.access_token}".encode('utf-8')
+            HTTP_AUTHORIZATION=f"Bearer {access_token if access_token else self.access_token}".encode('utf-8')  # noqa: UP012  # pylint: disable=line-too-long
         )
 
     def _assert_access_token_is_valid(self, access_token=None):
@@ -75,7 +71,7 @@ class AccessTokenLoginMixin:
         assert self.login_with_access_token(access_token=access_token).status_code == 401
 
 
-@unittest.skipUnless(OAUTH_PROVIDER_ENABLED, 'OAuth2 not enabled')
+@skip_unless_lms
 class _DispatchingViewTestCase(TestCase):
     """
     Base class for tests that exercise DispatchingViews.
@@ -685,7 +681,7 @@ class TestAuthorizationView(_DispatchingViewTestCase):
         return response.redirect_chain[-1][0]
 
 
-@unittest.skipUnless(OAUTH_PROVIDER_ENABLED, 'OAuth2 not enabled')
+@skip_unless_lms
 class TestViewDispatch(TestCase):
     """
     Test that the DispatchingView dispatches the right way.
@@ -713,7 +709,7 @@ class TestViewDispatch(TestCase):
         _msg_base = '{view} is not a view: {reason}'
         msg_not_callable = _msg_base.format(view=view_candidate, reason='it is not callable')
         msg_no_request = _msg_base.format(view=view_candidate, reason='it has no request argument')
-        assert hasattr(view_candidate, '__call__'), msg_not_callable
+        assert hasattr(view_candidate, '__call__'), msg_not_callable  # noqa: B004
         args = view_candidate.__code__.co_varnames
         assert args, msg_no_request
         assert args[0] == 'request'
@@ -752,7 +748,7 @@ class TestViewDispatch(TestCase):
 
     def test_get_view_for_no_backend(self):
         view_object = views.AccessTokenView()
-        self.assertRaises(KeyError, view_object.get_view_for_backend, None)
+        self.assertRaises(KeyError, view_object.get_view_for_backend, None)  # noqa: PT027
 
 
 class TestRevokeTokenView(AccessTokenLoginMixin, _DispatchingViewTestCase):  # pylint: disable=abstract-method

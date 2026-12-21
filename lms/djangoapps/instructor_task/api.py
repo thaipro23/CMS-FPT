@@ -16,7 +16,7 @@ from celery.states import READY_STATES
 
 from common.djangoapps.util import milestones_helpers
 from lms.djangoapps.bulk_email.api import get_course_email
-from lms.djangoapps.certificates.models import CertificateGenerationHistory
+from lms.djangoapps.certificates.api import create_or_update_certificate_generation_history
 from lms.djangoapps.instructor_task.api_helper import (
     QueueConnectionError,
     check_arguments_for_overriding,
@@ -25,11 +25,11 @@ from lms.djangoapps.instructor_task.api_helper import (
     encode_entrance_exam_and_student_input,
     encode_problem_and_student_input,
     schedule_task,
-    submit_task,
     submit_scheduled_task,
+    submit_task,
 )
 from lms.djangoapps.instructor_task.data import InstructorTaskTypes
-from lms.djangoapps.instructor_task.models import InstructorTask, InstructorTaskSchedule, SCHEDULED
+from lms.djangoapps.instructor_task.models import SCHEDULED, InstructorTask, InstructorTaskSchedule
 from lms.djangoapps.instructor_task.tasks import (
     calculate_grades_csv,
     calculate_inactive_enrolled_students_info_csv,
@@ -43,13 +43,13 @@ from lms.djangoapps.instructor_task.tasks import (
     export_ora2_data,
     export_ora2_submission_files,
     export_ora2_summary,
+    generate_anonymous_ids_for_course,
     generate_certificates,
     override_problem_score,
     proctored_exam_results_csv,
     rescore_problem,
     reset_problem_attempts,
     send_bulk_course_email,
-    generate_anonymous_ids_for_course
 )
 from xmodule.modulestore.django import modulestore  # lint-amnesty, pylint: disable=wrong-import-order
 
@@ -540,12 +540,14 @@ def generate_certificates_for_students(request, course_key, student_set=None, sp
     task_key = ""
     instructor_task = submit_task(request, task_type, task_class, course_key, task_input, task_key)
 
-    CertificateGenerationHistory.objects.create(
-        course_id=course_key,
-        generated_by=request.user,
-        instructor_task=instructor_task,
-        is_regeneration=False
-    )
+    cert_filter_args = {
+        "course_id": course_key,
+        "generated_by": request.user,
+        "instructor_task": instructor_task,
+        "is_regeneration": False
+    }
+
+    create_or_update_certificate_generation_history(**cert_filter_args)
 
     return instructor_task
 
@@ -567,12 +569,14 @@ def regenerate_certificates(request, course_key, statuses_to_regenerate):
 
     instructor_task = submit_task(request, task_type, task_class, course_key, task_input, task_key)
 
-    CertificateGenerationHistory.objects.create(
-        course_id=course_key,
-        generated_by=request.user,
-        instructor_task=instructor_task,
-        is_regeneration=True
-    )
+    cert_filter_args = {
+        "course_id": course_key,
+        "generated_by": request.user,
+        "instructor_task": instructor_task,
+        "is_regeneration": True
+    }
+
+    create_or_update_certificate_generation_history(**cert_filter_args)
 
     return instructor_task
 

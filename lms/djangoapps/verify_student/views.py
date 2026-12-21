@@ -26,7 +26,6 @@ from opaque_keys.edx.keys import CourseKey
 from requests.exceptions import RequestException
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from xmodule.modulestore.django import modulestore  # lint-amnesty, pylint: disable=wrong-import-order
 
 from common.djangoapps.course_modes.models import CourseMode
 from common.djangoapps.edxmako.shortcuts import render_to_response
@@ -46,6 +45,7 @@ from openedx.core.djangoapps.commerce.utils import get_ecommerce_api_base_url, g
 from openedx.core.djangoapps.embargo import api as embargo_api
 from openedx.core.djangoapps.site_configuration import helpers as configuration_helpers
 from openedx.core.lib.log_utils import audit_log
+from xmodule.modulestore.django import modulestore  # lint-amnesty, pylint: disable=wrong-import-order
 
 from .services import IDVerificationService
 
@@ -916,7 +916,7 @@ class SubmitPhotosView(View):
         # The face image is always required.
         if "face_image" not in params:
             msg = _("Missing required parameter face_image")
-            log.error(("User {user_id} missing required parameter face_image").format(user_id=request.user.id))
+            log.error(("User {user_id} missing required parameter face_image").format(user_id=request.user.id))  # noqa: UP032  # pylint: disable=line-too-long
             return None, HttpResponseBadRequest(msg)
 
         return params, None
@@ -942,12 +942,12 @@ class SubmitPhotosView(View):
                 data_type = image_data.split(',')[0]
                 if data_type:
                     log.error(
-                        "Image data for user_id={user_id} was uploaded in an unsupported "
+                        "Image data for user_id={user_id} was uploaded in an unsupported "  # noqa: UP032
                         "format: {data_type}".format(user_id=request.user.id, data_type=data_type)
                     )
                 else:
                     log.error(
-                        "Image data type for user_id={user_id} could not be identified.".format(
+                        "Image data type for user_id={user_id} could not be identified.".format(  # noqa: UP032
                             user_id=request.user.id
                         )
                     )
@@ -967,7 +967,7 @@ class SubmitPhotosView(View):
 
         except InvalidImageData:
             msg = _("Image data is not valid.")
-            log.error(("Image data for user {user_id} is not valid").format(user_id=request.user.id))
+            log.error(("Image data for user {user_id} is not valid").format(user_id=request.user.id))  # noqa: UP032
             return None, None, HttpResponseBadRequest(msg)
 
     def _submit_attempt(self, user, face_image, photo_id_image=None, initial_verification=None, provided_name=None):
@@ -1042,16 +1042,19 @@ def results_callback(request):  # lint-amnesty, pylint: disable=too-many-stateme
     verified to be who they said they are.
     """
     body = request.body
+    # The body is logged before the caller is authenticated, so only log the start of it.
+    logged_body = body[:1000]
 
     try:
         body_dict = json.loads(body.decode('utf-8'))
     except ValueError:
-        log.exception(f"Invalid JSON received from Software Secure:\n\n{body}\n")
-        return HttpResponseBadRequest(f"Invalid JSON. Received:\n\n{body}")
+        log.exception(f"Invalid JSON received from Software Secure:\n\n{logged_body}\n")
+        # Never echo the request back: this runs before the caller is authenticated.
+        return HttpResponseBadRequest("Invalid JSON.", content_type="text/plain; charset=utf-8")
 
     if not isinstance(body_dict, dict):
-        log.error(f"Reply from Software Secure is not a dict:\n\n{body}\n")
-        return HttpResponseBadRequest(f"JSON should be dict. Received:\n\n{body}")
+        log.error(f"Reply from Software Secure is not a dict:\n\n{logged_body}\n")
+        return HttpResponseBadRequest("JSON should be dict.", content_type="text/plain; charset=utf-8")
 
     headers = {
         "Authorization": request.META.get("HTTP_AUTHORIZATION", ""),
@@ -1067,7 +1070,7 @@ def results_callback(request):  # lint-amnesty, pylint: disable=too-many-stateme
 
     # This is what we're doing until we can figure out why we disagree on sigs
     if access_key != settings.VERIFY_STUDENT["SOFTWARE_SECURE"]["API_ACCESS_KEY"]:
-        return HttpResponseBadRequest("Access key invalid")
+        return HttpResponseBadRequest("Access key invalid", content_type="text/plain; charset=utf-8")
 
     receipt_id = body_dict.get("EdX-ID")
     result = body_dict.get("Result")
@@ -1077,7 +1080,7 @@ def results_callback(request):  # lint-amnesty, pylint: disable=too-many-stateme
     # TODO: These logs must be removed once the investigation in COSMO-184 is complete.
     #       COSMO-196 was created to track the cleanup of these logs.
     log.info(
-        "[COSMO-184] Software Secure review received for receipt_id={receipt_id}, "
+        "[COSMO-184] Software Secure review received for receipt_id={receipt_id}, "  # noqa: UP032
         "with result={result} and reason={reason}."
         .format(
             receipt_id=receipt_id,
@@ -1090,7 +1093,7 @@ def results_callback(request):  # lint-amnesty, pylint: disable=too-many-stateme
         attempt = SoftwareSecurePhotoVerification.objects.get(receipt_id=receipt_id)
     except SoftwareSecurePhotoVerification.DoesNotExist:
         log.error("Software Secure posted back for receipt_id %s, but not found", receipt_id)
-        return HttpResponseBadRequest(f"edX ID {receipt_id} not found")
+        return HttpResponseBadRequest(f"edX ID {receipt_id} not found", content_type="text/plain; charset=utf-8")
 
     user = attempt.user
     verification_status_email_vars = {
@@ -1116,7 +1119,7 @@ def results_callback(request):  # lint-amnesty, pylint: disable=too-many-stateme
 
         # TODO: These logs must be removed once the investigation in COSMO-184 is complete.
         #       COSMO-196 was created to track the cleanup of these logs.
-        log.info("[COSMO-184] Approved verification for receipt_id={receipt_id}.".format(receipt_id=receipt_id))
+        log.info("[COSMO-184] Approved verification for receipt_id={receipt_id}.".format(receipt_id=receipt_id))  # noqa: UP032
         attempt.approve()
 
         send_approval_email(attempt)
@@ -1125,10 +1128,16 @@ def results_callback(request):  # lint-amnesty, pylint: disable=too-many-stateme
 
         # TODO: These logs must be removed once the investigation in COSMO-184 is complete.
         #       COSMO-196 was created to track the cleanup of these logs.
-        log.info("[COSMO-184] Denied verification for receipt_id={receipt_id}.".format(receipt_id=receipt_id))
+        log.info("[COSMO-184] Denied verification for receipt_id={receipt_id}.".format(receipt_id=receipt_id))  # noqa: UP032
 
         attempt.deny(json.dumps(reason), error_code=error_code)
-        account_base_url = (settings.ACCOUNT_MICROFRONTEND_URL or "").rstrip('/')
+        account_base_url = (
+            configuration_helpers.get_value(
+                'ACCOUNT_MICROFRONTEND_URL',
+                settings.ACCOUNT_MICROFRONTEND_URL,
+            ) or
+            ""
+        ).rstrip('/')
         reverify_url = f'{account_base_url}/id-verification'
         verification_status_email_vars['reasons'] = reason
         verification_status_email_vars['reverify_url'] = reverify_url
@@ -1151,7 +1160,8 @@ def results_callback(request):  # lint-amnesty, pylint: disable=too-many-stateme
     else:
         log.error("Software Secure returned unknown result %s", result)
         return HttpResponseBadRequest(
-            f"Result {result} not understood. Known results: PASS, FAIL, SYSTEM FAIL"
+            f"Result {result} not understood. Known results: PASS, FAIL, SYSTEM FAIL",
+            content_type="text/plain; charset=utf-8",
         )
 
     return HttpResponse("OK!")

@@ -1,5 +1,7 @@
 # CMS-FPT — Open edX và tích hợp FPT
 
+> Nhánh thử nghiệm [Open edX Verawood](docs/VERAWOOD_FPT.md) · upgrade/verawood-fpt-20261221 · dùng cùng nhánh Learning. Chưa triển khai production.
+
 Nhánh tích hợp: `fpt-indigo-ui`. Repository chứa Open edX platform, Connector cho
 Dash CMS, Unit Reset/timed Quiz, FEID/auth, presence/report proxy và UI FPT qua Tutor.
 

@@ -7,7 +7,7 @@ import math
 import random
 import re
 from urllib.parse import urlparse  # pylint: disable=import-error
-from uuid import uuid4  # lint-amnesty, pylint: disable=unused-import
+from uuid import uuid4  # lint-amnesty, pylint: disable=unused-import  # noqa: F401
 
 from django.conf import settings
 from django.utils import http
@@ -38,7 +38,7 @@ def is_safe_login_or_logout_redirect(redirect_to, request_host, dot_client_id, r
             This is always considered an acceptable redirect target.
         dot_client_id (str|None):
             ID of Django OAuth Toolkit client.
-            It is acceptable to redirect to any of the DOT client's redirct URIs.
+            It is acceptable to redirect to any of the DOT client's redirect URIs.
             This argument is ignored if it is None.
         require_https (str):
             Whether HTTPs should be required in the redirect URL.
@@ -50,10 +50,20 @@ def is_safe_login_or_logout_redirect(redirect_to, request_host, dot_client_id, r
 
     redirect_to = _remove_unsafe_bytes_from_url(redirect_to)
 
-    # Allow OAuth2 clients to redirect back to their site after logout.
+    # Allow OAuth2 clients to redirect back to their site after logout. Only
+    # authorization-code clients have a site to return a browser to; other grant
+    # types (e.g. client-credentials applications that users can self-register)
+    # must never contribute a redirect target, or their owner-chosen redirect
+    # URIs become an open redirect from login/logout.
     if dot_client_id:
-        application = Application.objects.get(client_id=dot_client_id)
-        if redirect_to in application.redirect_uris:
+        application = Application.objects.filter(client_id=dot_client_id).first()
+        # redirect_uris is a single space-separated string, so it has to be split
+        # before testing membership: only an exact match of a registered URI counts.
+        if (
+            application
+            and application.authorization_grant_type == Application.GRANT_AUTHORIZATION_CODE
+            and redirect_to in application.redirect_uris.split()
+        ):
             login_redirect_whitelist.add(urlparse(redirect_to).netloc)
 
     url_has_allowed_host_and_scheme = http.url_has_allowed_host_and_scheme(

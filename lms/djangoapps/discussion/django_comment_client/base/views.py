@@ -20,7 +20,7 @@ from openedx_events.learning.data import DiscussionThreadData, UserData, UserPer
 from openedx_events.learning.signals import (
     FORUM_RESPONSE_COMMENT_CREATED,
     FORUM_THREAD_CREATED,
-    FORUM_THREAD_RESPONSE_CREATED
+    FORUM_THREAD_RESPONSE_CREATED,
 )
 
 import lms.djangoapps.discussion.django_comment_client.settings as cc_settings
@@ -31,11 +31,7 @@ from common.djangoapps.util.file import store_uploaded_file
 from lms.djangoapps.courseware.access import has_access
 from lms.djangoapps.courseware.courses import get_course_overview_with_access, get_course_with_access
 from lms.djangoapps.courseware.exceptions import CourseAccessRedirect
-from lms.djangoapps.discussion.django_comment_client.permissions import (
-    check_permissions_by_view,
-    get_team,
-    has_permission
-)
+from lms.djangoapps.discussion.django_comment_client.permissions import check_permissions_by_view, get_team
 from lms.djangoapps.discussion.django_comment_client.utils import (
     JsonError,
     JsonResponse,
@@ -48,9 +44,10 @@ from lms.djangoapps.discussion.django_comment_client.utils import (
     get_user_group_ids,
     is_comment_too_deep,
     prepare_content,
-    sanitize_body
+    sanitize_body,
 )
 from lms.djangoapps.discussion.rest_api.utils import send_signal_after_commit
+from openedx.core.djangoapps.django_comment_common.models import has_permission
 from openedx.core.djangoapps.django_comment_common.signals import (
     comment_created,
     comment_deleted,
@@ -64,7 +61,7 @@ from openedx.core.djangoapps.django_comment_common.signals import (
     thread_flagged,
     thread_followed,
     thread_unfollowed,
-    thread_voted
+    thread_voted,
 )
 from openedx.core.djangoapps.django_comment_common.utils import ThreadContext
 from openedx.core.lib.courses import get_course_by_id
@@ -510,6 +507,11 @@ def permitted(func):
 
         course_key = CourseKey.from_string(kwargs['course_id'])
         content, user_group_id, content_user_group_id = fetch_content()
+
+        # Roles are checked against the course in the URL, so the content has to belong to that course.
+        content_course_id = content.get('course_id') if content else None
+        if content_course_id and str(content_course_id) != str(course_key):
+            return JsonError("unauthorized", status=401)
 
         if check_permissions_by_view(request.user, course_key, content,
                                      request.view_name, user_group_id, content_user_group_id):

@@ -60,7 +60,7 @@ def clean_json(value, of_type):
     try:
         value_python = json.loads(value)
     except ValueError as err:
-        raise ValidationError(f"Invalid JSON: {err}")  # lint-amnesty, pylint: disable=raise-missing-from
+        raise ValidationError(f"Invalid JSON: {err}")  # lint-amnesty, pylint: disable=raise-missing-from  # noqa: B904
     if not isinstance(value_python, of_type):
         raise ValidationError(f"Expected a JSON {of_type}")
     return json.dumps(value_python, indent=4)
@@ -425,7 +425,7 @@ class OAuth2ProviderConfig(ProviderConfig):
         site.
         """
         site_id = Site.objects.get_current(get_current_request()).id
-        return super(OAuth2ProviderConfig, cls).current(site_id, *args)
+        return super(OAuth2ProviderConfig, cls).current(site_id, *args)  # noqa: UP008
 
     @property
     def provider_id(self):
@@ -540,7 +540,7 @@ class SAMLConfiguration(ConfigurationModel):
         """
         Return human-readable string representation.
         """
-        return "SAMLConfiguration {site}: {slug} on {date:%Y-%m-%d %H:%M:%S}".format(
+        return "SAMLConfiguration {site}: {slug} on {date:%Y-%m-%d %H:%M:%S}".format(  # noqa: UP032
             site=self.site.name,
             slug=self.slug,
             date=self.change_date,
@@ -745,6 +745,14 @@ class SAMLProviderConfig(ProviderConfig):
             "immediately after authenticating with the third party instead of the login page."
         ),
     )
+    skip_registration_optional_checkboxes = models.BooleanField(
+        default=False,
+        help_text=_(
+            "If enabled, optional checkboxes (marketing emails opt-in, etc.) will not be rendered "
+            "on the registration form for users registering via this provider. When these checkboxes "
+            "are skipped, their values are inferred as False (opted out)."
+        ),
+    )
     other_settings = models.TextField(
         verbose_name="Advanced settings", blank=True,
         help_text=(
@@ -809,6 +817,17 @@ class SAMLProviderConfig(ProviderConfig):
         """ Is this provider being used for this UserSocialAuth entry? """
         prefix = self.slug + ":"
         return self.backend_name == social_auth.provider and social_auth.uid.startswith(prefix)
+
+    def get_remote_id_from_field_name(self, social_auth, field_name):
+        """ Given a UserSocialAuth object, return the user remote ID against the field name provided. """
+        if not self.match_social_auth(social_auth):
+            raise ValueError(
+                f"UserSocialAuth record does not match given provider {self.provider_id}"
+            )
+        field_value = social_auth.extra_data.get(field_name, None)
+        if field_value and isinstance(field_value, list):
+            return field_value[0]
+        return field_value
 
     def get_remote_id_from_social_auth(self, social_auth):
         """ Given a UserSocialAuth object, return the remote ID used by this provider. """
@@ -890,7 +909,7 @@ class SAMLProviderConfig(ProviderConfig):
         return idp_class(backend, self.slug, **conf)
 
 
-class SAMLProviderData(models.Model):
+class SAMLProviderData(models.Model):  # noqa: DJ008
     """
     Data about a SAML IdP that is fetched automatically by 'manage.py saml pull'
 
@@ -1040,13 +1059,13 @@ class AppleMigrationUserIdInfo(models.Model):
     process of Apple team from edx Inc. to edx LLC.
     """
     old_apple_id = models.CharField(max_length=255)
-    transfer_id = models.CharField(max_length=255, null=True, blank=True)
-    new_apple_id = models.CharField(max_length=255, null=True, blank=True)
+    transfer_id = models.CharField(max_length=255, null=True, blank=True)  # noqa: DJ001
+    new_apple_id = models.CharField(max_length=255, null=True, blank=True)  # noqa: DJ001
 
     def __str__(self):
         return self.old_apple_id
 
-    class Meta:
+    class Meta:  # noqa: DJ012
         app_label = "third_party_auth"
         verbose_name = "Apple User Id Migration Info"
         verbose_name_plural = verbose_name

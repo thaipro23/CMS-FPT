@@ -8,12 +8,12 @@ import logging
 
 from django.contrib.auth.models import User  # lint-amnesty, pylint: disable=imported-auth-user
 from django.core.management.base import BaseCommand, CommandError
+from xblock.fields import Date
 
 from cms.djangoapps.contentstore.management.commands.utils import user_from_str
 from cms.djangoapps.contentstore.views.course import create_new_course_in_store
 from openedx.core.djangoapps.credit.models import CreditProvider
 from xmodule.course_block import CourseFields  # lint-amnesty, pylint: disable=wrong-import-order
-from xmodule.fields import Date  # lint-amnesty, pylint: disable=wrong-import-order
 from xmodule.modulestore.exceptions import DuplicateCourseError  # lint-amnesty, pylint: disable=wrong-import-order
 from xmodule.tabs import CourseTabList  # lint-amnesty, pylint: disable=wrong-import-order
 
@@ -33,9 +33,9 @@ class Command(BaseCommand):
         try:
             courses = json.loads(options["courses_json"])["courses"]
         except ValueError:
-            raise CommandError("Invalid JSON object")  # lint-amnesty, pylint: disable=raise-missing-from
+            raise CommandError("Invalid JSON object")  # lint-amnesty, pylint: disable=raise-missing-from  # noqa: B904
         except KeyError:
-            raise CommandError("JSON object is missing courses list")  # lint-amnesty, pylint: disable=raise-missing-from
+            raise CommandError("JSON object is missing courses list")  # lint-amnesty, pylint: disable=raise-missing-from  # noqa: B904
 
         for course_settings in courses:
             # Validate course

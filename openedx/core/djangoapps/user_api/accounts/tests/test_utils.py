@@ -7,12 +7,17 @@ from completion.test_utils import CompletionWaffleTestMixin
 from django.test import TestCase
 from django.test.utils import override_settings
 
-from openedx.core.djangoapps.user_api.accounts.utils import retrieve_last_sitewide_block_completed
-from openedx.core.djangolib.testing.utils import skip_unless_lms
 from common.djangoapps.student.models import CourseEnrollment
 from common.djangoapps.student.tests.factories import UserFactory
-from xmodule.modulestore.tests.django_utils import SharedModuleStoreTestCase  # lint-amnesty, pylint: disable=wrong-import-order
-from xmodule.modulestore.tests.factories import CourseFactory, BlockFactory  # lint-amnesty, pylint: disable=wrong-import-order
+from openedx.core.djangoapps.user_api.accounts.utils import retrieve_last_sitewide_block_completed
+from openedx.core.djangolib.testing.utils import skip_unless_lms
+from xmodule.modulestore.tests.django_utils import (
+    SharedModuleStoreTestCase,  # lint-amnesty, pylint: disable=wrong-import-order
+)
+from xmodule.modulestore.tests.factories import (  # lint-amnesty, pylint: disable=wrong-import-order
+    BlockFactory,
+    CourseFactory,
+)
 
 from ..utils import format_social_link, validate_social_link
 
@@ -40,11 +45,11 @@ class UserAccountSettingsTest(TestCase):
         ('facebook', 'facebook.com/edX/', 'https://www.facebook.com/edX', True),
         ('facebook', 'HTTP://facebook.com/edX/', 'https://www.facebook.com/edX', True),
         ('facebook', 'www.evilwebsite.com/123', None, False),
-        ('twitter', 'https://www.twiter.com/edX/', None, False),
-        ('twitter', 'https://www.twitter.com/edX/123s', None, False),
-        ('twitter', 'twitter.com/edX', 'https://www.twitter.com/edX', True),
-        ('twitter', 'twitter.com/edX?foo=bar', 'https://www.twitter.com/edX?foo=bar', True),
-        ('twitter', 'twitter.com/test.user', 'https://www.twitter.com/test.user', True),
+        ('x', 'https://www.x.com/edX/', 'https://www.x.com/edX', True),
+        ('x', 'https://www.x.com/edX/123s', None, False),
+        ('x', 'x.com/edX', 'https://www.x.com/edX', True),
+        ('x', 'x.com/edX?foo=bar', 'https://www.x.com/edX?foo=bar', True),
+        ('x', 'x.com/test.user', 'https://www.x.com/test.user', True),
         ('linkedin', 'www.linkedin.com/harryrein', None, False),
         ('linkedin', 'www.linkedin.com/in/harryrein-1234', 'https://www.linkedin.com/in/harryrein-1234', True),
         ('linkedin', 'www.evilwebsite.com/123?www.linkedin.com/edX', None, False),
@@ -120,7 +125,7 @@ class CompletionUtilsTestCase(SharedModuleStoreTestCase, CompletionWaffleTestMix
         )
         assert block_url ==\
                'test_url:9999/courses/course-v1:{org}+{course}+{run}/jump_to/'\
-               'block-v1:{org}+{course}+{run}+type@vertical+block@{vertical_id}'.format(
+               'block-v1:{org}+{course}+{run}+type@vertical+block@{vertical_id}'.format(  # noqa: UP032
                    org=self.course.location.course_key.org,
                    course=self.course.location.course_key.course,
                    run=self.course.location.course_key.run,

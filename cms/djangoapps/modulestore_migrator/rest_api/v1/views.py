@@ -2,28 +2,48 @@
 API v1 views.
 """
 import logging
+from uuid import UUID
 
 import edx_api_doc_tools as apidocs
 from edx_rest_framework_extensions.auth.jwt.authentication import JwtAuthentication
 from edx_rest_framework_extensions.auth.session.authentication import SessionAuthenticationAllowInactiveUser
+from opaque_keys import InvalidKeyError
+from opaque_keys.edx.keys import CourseKey
+from opaque_keys.edx.locator import CourseLocator, LibraryLocator, LibraryLocatorV2
 from rest_framework import status
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import ParseError, PermissionDenied, ValidationError
+from rest_framework.fields import BooleanField
+from rest_framework.mixins import ListModelMixin
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.views import APIView
+from rest_framework.viewsets import GenericViewSet
 from user_tasks.models import UserTaskStatus
 from user_tasks.views import StatusViewSet
 
 from cms.djangoapps.modulestore_migrator import api as migrator_api
 from common.djangoapps.student import auth
+from openedx.core.djangoapps.content.course_overviews.models import CourseOverview
 from openedx.core.djangoapps.content_libraries import api as lib_api
 from openedx.core.lib.api.authentication import BearerAuthenticationAllowInactiveUser
 
+from ... import models
 from ...data import (
-    CompositionLevel, RepeatHandlingStrategy,
+    CompositionLevel,
+    ModulestoreBlockMigrationResult,
+    ModulestoreMigration,
+    RepeatHandlingStrategy,
+    SourceContextKey,
 )
 from .serializers import (
+    BlockMigrationInfoSerializer,
     BulkModulestoreMigrationSerializer,
+    LibraryMigrationCourseSerializer,
+    MigrationInfoResponseSerializer,
     ModulestoreMigrationSerializer,
+    PreviewMigrationSerializer,
     StatusWithModulestoreMigrationsSerializer,
 )
 
@@ -58,7 +78,7 @@ _error_responses = {
 )
 class MigrationViewSet(StatusViewSet):
     """
-    JSON HTTP API to create and check on ModuleStore-to-Learning-Core migration tasks.
+    JSON HTTP API to create and check on ModuleStore-to-openedx_content migration tasks.
     """
 
     authentication_classes = (
@@ -240,7 +260,7 @@ class MigrationViewSet(StatusViewSet):
 
 class BulkMigrationViewSet(StatusViewSet):
     """
-    JSON HTTP API to bulk-create ModuleStore-to-Learning-Core migration tasks.
+    JSON HTTP API to bulk-create ModuleStore-to-openedx_content migration tasks.
     """
 
     authentication_classes = (
@@ -371,3 +391,369 @@ class BulkMigrationViewSet(StatusViewSet):
         We disable this endpoint to avoid confusion.
         """
         raise NotImplementedError
+
+
+class MigrationInfoViewSet(APIView):
+    """
+    Retrieve migration information for a list of source courses or libraries.
+
+    It returns the target library information associated with each successfully migrated source.
+
+    API Endpoints
+    -------------
+    GET /api/modulestore_migrator/v1/migration-info/
+        Retrieve migration details for one or more sources.
+
+        Query parameters:
+            source_keys (list[str]): List of course or library keys to check.
+                Example: ?source_keys=course-v1:edX+DemoX+2024_T1&source_keys=library-v1:orgX+lib_2
+
+        Example request:
+            GET /api/modulestore_migrator/v1/migration-info/?source_keys=course-v1:edX+DemoX+2024_T1
+
+        Example response:
+            {
+                "course-v1:edX+DemoX+2024_T1": [
+                    {
+                        "target_key": "library-v1:orgX+lib_2",
+                        "target_title": "Demo Library",
+                        "target_collection_key": "col-v2:1234abcd",
+                        "target_collection_title": "Default Collection",
+                        "source_key": "course-v1:edX+DemoX+2024_T1"
+                    }
+                ],
+                "library-v1:orgX+lib_2": [
+                    {
+                        "target_key": "library-v1:orgX+lib_2",
+                        "target_title": "Demo Library",
+                        "target_collection_key": "col-v2:1234abcd",
+                        "target_collection_title": "Default Collection",
+                        "source_key": "course-v1:edX+DemoX+2024_T1"
+                    },
+                    {
+                        "target_key": "library-v1:orgX+lib_2",
+                        "target_title": "Demo Library",
+                        "target_collection_key": "col-v2:1234abcd",
+                        "target_collection_title": "Default Collection",
+                        "source_key": "course-v1:edX+DemoX+2024_T1"
+                    }
+                ]
+            }
+    """
+
+    permission_classes = (IsAuthenticated,)
+    authentication_classes = (
+        BearerAuthenticationAllowInactiveUser,
+        JwtAuthentication,
+        SessionAuthenticationAllowInactiveUser,
+    )
+
+    @apidocs.schema(
+        parameters=[
+            apidocs.string_parameter(
+                "source_keys",
+                apidocs.ParameterLocation.QUERY,
+                description="List of source keys to consult",
+            ),
+        ],
+        responses={
+            200: MigrationInfoResponseSerializer,
+            400: "Missing required parameter: source_keys",
+            401: "The requester is not authenticated.",
+        },
+    )
+    def get(self, request):
+        """
+        Handle the migration info `GET` request
+        """
+        source_keys = request.query_params.getlist("source_keys")
+
+        if not source_keys:
+            return Response(
+                {"detail": "Missing required parameter: source_keys"},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Check permissions for each source_key:
+        # Skip the source if the key is invalid or if the user doesn't have permissions
+        source_keys_validated = []
+        for source_key in source_keys:
+            try:
+                key = CourseKey.from_string(source_key)
+                if auth.has_studio_read_access(request.user, key):
+                    source_keys_validated.append(key)
+            except InvalidKeyError:
+                continue
+
+        data = {
+            source_key: migrator_api.get_migrations(source_key, is_failed=False)
+            for source_key in source_keys_validated
+        }
+        serializer = MigrationInfoResponseSerializer(data)
+        return Response(serializer.data)
+
+
+@apidocs.schema_for(
+    "list",
+    "List all course migrations to a library.",
+    responses={
+        201: LibraryMigrationCourseSerializer,
+        401: "The requester is not authenticated.",
+        403: "The requester does not have permission to access the library.",
+    },
+)
+class LibraryCourseMigrationViewSet(GenericViewSet, ListModelMixin):
+    """
+    Show infomation about migrations related to a destination library.
+    """
+
+    serializer_class = LibraryMigrationCourseSerializer
+    pagination_class = None
+    queryset = models.ModulestoreMigration.objects.all().select_related('target_collection', 'target', 'task_status')
+
+    def get_serializer_context(self):
+        """
+        Add course name list to the serializer context.
+
+        We need to display the course names in the migration view, and we get all of
+        them here to avoid futher queries.
+        """
+        context = super().get_serializer_context()
+        queryset = self.get_queryset()
+        course_keys = queryset.values_list('source__key', flat=True)
+        courses = CourseOverview.get_all_courses(course_keys=course_keys)
+        context['course_names'] = dict((str(course.id), course.display_name) for course in courses)
+        return context
+
+    def get_queryset(self):
+        """
+        Override the default queryset to filter by the library key and check permissions.
+        """
+        queryset = super().get_queryset()
+        lib_key_str = self.kwargs['lib_key_str']
+        try:
+            library_key = LibraryLocatorV2.from_string(lib_key_str)
+        except InvalidKeyError as exc:
+            raise ParseError(detail=f"Malformed library key: {lib_key_str}") from exc
+        lib_api.require_permission_for_library_key(
+            library_key,
+            self.request.user,
+            lib_api.permissions.CAN_VIEW_THIS_CONTENT_LIBRARY
+        )
+        queryset = queryset.filter(target__package_ref=str(library_key), source__key__startswith='course-v1')
+
+        return queryset
+
+
+class BlockMigrationInfo(APIView):
+    """
+    Retrieve migration blocks information given task_uuid, source_key or target_key.
+
+    It returns the migration block information for each block migrated by a specific task.
+
+    API Endpoints
+    -------------
+    GET /api/modulestore_migrator/v1/migration_blocks/
+        Retrieve migration blocks info for given task_uuid, source_key or target_key.
+
+        Query parameters:
+            task_uuid (str): task uuid
+                Example: ?task_uuid=dfe72eca-c54f-4b43-b53b-7996031f2102
+            source_key (str): Source content key
+                Example: ?source_key=course-v1:UNIX+UX1+2025_T3
+            target_key (str): target content key
+                Example: ?target_key=lib:UNIX:CIT1
+            is_failed (boolean): has the block failed to migrate/import
+                Example: ?is_failed=true
+
+        Example request:
+            GET /api/modulestore_migrator/v1/migration_blocks/?task_uuid=dfe72eca-c54f-4b43-b53b&is_failed=true
+
+        Example response:
+    """
+
+    permission_classes = (IsAuthenticated,)
+    authentication_classes = (
+        BearerAuthenticationAllowInactiveUser,
+        JwtAuthentication,
+        SessionAuthenticationAllowInactiveUser,
+    )
+
+    @apidocs.schema(
+        parameters=[
+            apidocs.string_parameter(
+                "target_key",
+                apidocs.ParameterLocation.QUERY,
+                description="Filter blocks by target key",
+            ),
+            apidocs.string_parameter(
+                "source_key",
+                apidocs.ParameterLocation.QUERY,
+                description="Filter blocks by source key",
+            ),
+            apidocs.string_parameter(
+                "target_collection_key",
+                apidocs.ParameterLocation.QUERY,
+                description="Filter blocks by target_collection_key",
+            ),
+            apidocs.string_parameter(
+                "task_uuid",
+                apidocs.ParameterLocation.QUERY,
+                description="Filter blocks by task_uuid",
+            ),
+            apidocs.string_parameter(
+                "is_failed",
+                apidocs.ParameterLocation.QUERY,
+                description="Filter blocks based on its migration status",
+            ),
+        ],
+        responses={
+            200: MigrationInfoResponseSerializer,
+            400: "Missing required parameter: target_key",
+            401: "The requester is not authenticated.",
+        },
+    )
+    def get(self, request: Request):
+        """
+        Handle the migration info `GET` request
+        """
+        target_key: LibraryLocatorV2 | None
+        if target_key_param := request.query_params.get("target_key"):
+            try:
+                target_key = LibraryLocatorV2.from_string(target_key_param)
+            except InvalidKeyError:
+                return Response({"error": f"Bad target_key: {target_key_param}"}, status=400)
+        else:
+            return Response({"error": "Target key cannot be blank."}, status=400)
+        target_collection_key = request.query_params.get("target_collection_key")
+        source_key: SourceContextKey | None = None
+        if source_key_param := request.query_params.get("source_key"):
+            try:
+                source_key = CourseLocator.from_string(source_key_param)
+            except InvalidKeyError:
+                try:
+                    source_key = LibraryLocator.from_string(source_key_param)
+                except InvalidKeyError:
+                    return Response({"error": f"Bad source: {source_key_param}"}, status=400)
+        task_uuid: UUID | None = None
+        if task_uuid_param := request.query_params.get("task_uuid"):
+            try:
+                task_uuid = UUID(task_uuid_param)
+            except ValueError:
+                return Response({"error": f"Bad task_uuid: {task_uuid_param}"}, status=400)
+        is_failed: bool | None = None  # None means unspecified -- include both successful and failed.
+        if (is_failed_param := request.query_params.get("is_failed")) is not None:
+            try:
+                is_failed = BooleanField().to_internal_value(is_failed_param)
+            except ValidationError:
+                return Response({"error": f"Bad is_failed value: {is_failed_param}"}, status=400)
+        lib_api.require_permission_for_library_key(
+            target_key,
+            request.user,
+            lib_api.permissions.CAN_VIEW_THIS_CONTENT_LIBRARY
+        )
+        migrations: list[ModulestoreMigration] = list(
+            migrator_api.get_migrations(
+                source_key=source_key,
+                target_key=target_key,
+                target_collection_slug=target_collection_key,
+                task_uuid=task_uuid,
+            )
+        )
+        data: list[ModulestoreBlockMigrationResult] = [
+            block_migration
+            for migration in migrations
+            for block_migration in migrator_api.get_migration_blocks(migration.pk).values()
+            # Include the block iff...
+            if is_failed in [
+                None,  # we're not filtering on success, or
+                block_migration.is_failed,  # we are filtering on success, and this matches.
+            ]
+        ]
+        serializer = BlockMigrationInfoSerializer(data, many=True)
+        return Response(serializer.data)
+
+
+class PreviewMigration(APIView):
+    """
+    Retrieve the summary preview of the migration given a source key and a target key
+
+    It returns the migration block information for each block migrated by a specific task.
+
+    API Endpoints
+    -------------
+    GET /api/modulestore_migrator/v1/migration_preview/
+        Retrieve the summary preview of the migration given a source key and a target key
+
+        Query parameters:
+            source_key (str): Source content key
+                Example: ?source_key=course-v1:UNIX+UX1+2025_T3
+            target_key (str): target content key
+                Example: ?target_key=lib:UNIX:CIT1
+
+        Example request:
+            GET /api/modulestore_migrator/v1/migration_blocks/?source_key=course_key&target_key=library_key
+
+        Example response:
+    """
+
+    permission_classes = (IsAuthenticated,)
+    authentication_classes = (
+        BearerAuthenticationAllowInactiveUser,
+        JwtAuthentication,
+        SessionAuthenticationAllowInactiveUser,
+    )
+
+    @apidocs.schema(
+        parameters=[
+            apidocs.string_parameter(
+                "target_key",
+                apidocs.ParameterLocation.QUERY,
+                description="Target key of the migration",
+            ),
+            apidocs.string_parameter(
+                "source_key",
+                apidocs.ParameterLocation.QUERY,
+                description="Source key of the migration",
+            ),
+        ],
+        responses={
+            200: PreviewMigrationSerializer,
+            400: "Missing required parameter: target_key/source_key",
+            401: "The requester is not authenticated.",
+        },
+    )
+    def get(self, request: Request):
+        """
+        Handle the migration info `GET` request
+        """
+        target_key: LibraryLocatorV2 | None
+        if target_key_param := request.query_params.get("target_key"):
+            try:
+                target_key = LibraryLocatorV2.from_string(target_key_param)
+            except InvalidKeyError:
+                return Response({"error": f"Bad target_key: {target_key_param}"}, status=400)
+        else:
+            return Response({"error": "Target key cannot be blank."}, status=400)
+        source_key: SourceContextKey | None = None
+        if source_key_param := request.query_params.get("source_key"):
+            try:
+                source_key = CourseLocator.from_string(source_key_param)
+            except InvalidKeyError:
+                try:
+                    source_key = LibraryLocator.from_string(source_key_param)
+                except InvalidKeyError:
+                    return Response({"error": f"Bad source: {source_key_param}"}, status=400)
+        else:
+            return Response({"error": "Source key cannot be blank."}, status=400)
+
+        lib_api.require_permission_for_library_key(
+            target_key,
+            request.user,
+            lib_api.permissions.CAN_EDIT_THIS_CONTENT_LIBRARY,
+        )
+        result = migrator_api.preview_migration(source_key, target_key)
+
+        serializer = PreviewMigrationSerializer(result)
+
+        return Response(serializer.data)

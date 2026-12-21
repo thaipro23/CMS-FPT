@@ -93,14 +93,14 @@ MFE_CONFIG["ALLOW_PUBLIC_ACCOUNT_CREATION"] = False
 MFE_CONFIG["SHOW_REGISTRATION_LINKS"] = False
 MFE_CONFIG["FPT_SSO_ONLY_AUTH"] = True
 MFE_CONFIG["FPT_TIME_ZONE"] = "{FPT_TIME_ZONE}"
-# Keep the approved FPT DefaultLayout on Authn Ulmo.4.
+# Keep the approved FPT DefaultLayout on Authn Verawood.
 MFE_CONFIG["ENABLE_IMAGE_LAYOUT"] = False
 MFE_CONFIG["FPT_PRIMARY_COLOR"] = "{FPT_PRIMARY}"
 MFE_CONFIG["FPT_ACCENT_COLOR"] = "{FPT_ACCENT}"
 """),
 ))
 
-# Tutor-Indigo 21.2.1 already injects React (plus useEffect/useState) into the
+# Tutor-Indigo 22.1.0 already injects React (plus useEffect/useState) into the
 # shared env.config.jsx. Re-importing the React default binding here makes all
 # MFE builds fail with "Identifier 'React' has already been declared". Reuse
 # Indigo's React binding and only add the FPT-scoped getConfig alias.
@@ -108,7 +108,7 @@ MFE_CONFIG["FPT_ACCENT_COLOR"] = "{FPT_ACCENT}"
 # import React from 'react';
 hooks.Filters.ENV_PATCHES.add_item((
     "mfe-env-config-buildtime-imports",
-    _jinja_raw("""// FPT reuses the React binding supplied by Tutor-Indigo 21.2.1.
+    _jinja_raw("""// FPT reuses the React binding supplied by Tutor-Indigo 22.1.0.
 // import React from 'react';
 import { getConfig as getFptConfig } from '@edx/frontend-platform';"""),
 ))
@@ -191,7 +191,7 @@ PLUGIN_SLOTS.add_item((
     _FPT_PRESENCE_WIDGET,
 ))
 
-# Authoring Ulmo.4 locks frontend-component-header 8.1.0. That release does
+# The original Authoring integration used frontend-component-header 8.1.0. That release does
 # not expose studio_header_actions.v1 yet; the search-button slot is the
 # supported insertion point immediately before the user menu.
 for _mfe in FPT_PRESENCE_STUDIO_HEADER_MFES:
@@ -201,7 +201,7 @@ for _mfe in FPT_PRESENCE_STUDIO_HEADER_MFES:
         _FPT_PRESENCE_WIDGET,
     ))
 
-# Other authenticated Ulmo.4 MFEs lock frontend-component-header 6.4-6.6,
+# The original authenticated MFEs used frontend-component-header 6.4-6.6,
 # where the supported desktop secondary-header slot is v1 (not v2).
 for _mfe in FPT_PRESENCE_STANDARD_HEADER_MFES:
     PLUGIN_SLOTS.add_item((

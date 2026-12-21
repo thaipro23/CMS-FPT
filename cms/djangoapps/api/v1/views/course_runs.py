@@ -15,7 +15,7 @@ from ..serializers.course_runs import (
     CourseRunCreateSerializer,
     CourseRunImageSerializer,
     CourseRunRerunSerializer,
-    CourseRunSerializer
+    CourseRunSerializer,
 )
 
 
@@ -29,7 +29,7 @@ class CourseRunViewSet(viewsets.GenericViewSet):  # lint-amnesty, pylint: disabl
         lookup_url_kwarg = self.lookup_url_kwarg or self.lookup_field
 
         assert lookup_url_kwarg in self.kwargs, (
-            'Expected view %s to be called with a URL keyword argument '
+            'Expected view %s to be called with a URL keyword argument '  # noqa: UP031
             'named "%s". Fix your URL conf, or set the `.lookup_field` '
             'attribute on the view correctly.' %
             (self.__class__.__name__, lookup_url_kwarg)
@@ -123,7 +123,7 @@ class CourseRunViewSet(viewsets.GenericViewSet):  # lint-amnesty, pylint: disabl
         **Response Values**
 
             If the request parameters are valid and a course has been cloned
-            succesfully, an HTTP 201 "Created" response is returned.
+            successfully, an HTTP 201 "Created" response is returned.
 
             If source course id and/or destination course id are invalid, or
             source course doesn't exist, or destination course already exist,

@@ -1,15 +1,16 @@
 """
 Logistration API View Tests
 """
-import ddt
 import socket
+from unittest.mock import patch
+from urllib.parse import urlencode
+
+import ddt
 from django.conf import settings
 from django.test.utils import override_settings
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
-from unittest.mock import patch
-from urllib.parse import urlencode
 
 from common.djangoapps.student.models import Registration
 from common.djangoapps.student.tests.factories import UserFactory
@@ -175,6 +176,30 @@ class MFEContextViewTest(ThirdPartyAuthTestMixin, APITestCase):
         assert response.status_code == 200
         assert response.data == self.get_context(params, current_provider, current_backend, add_user_details)
 
+    @ddt.data(
+        ('test@test.com', True),
+        (None, False),
+    )
+    @ddt.unpack
+    def test_skip_registration_form_requires_email(self, email, expect_auto_submit):
+        """
+        Regression test for openedx/edx-platform#38780.
+
+        "Skip registration form" should only auto-submit the registration form when the
+        third-party provider actually returned an email claim. Some providers (e.g. Facebook,
+        Microsoft Entra ID) can complete authentication without an email, and blindly
+        auto-submitting in that case silently fails client-side validation in the authn MFE,
+        leaving the learner stuck on a partially-filled form with no explanation.
+        """
+        self.configure_facebook_provider(enabled=True, visible=True, skip_registration_form=True)
+
+        pipeline_target = 'openedx.core.djangoapps.user_authn.views.login_form.third_party_auth.pipeline'
+        with simulate_running_pipeline(pipeline_target, 'facebook', email=email):
+            response = self.client.get(self.url, self.query_params)
+
+        assert response.status_code == 200
+        assert response.data['contextData']['autoSubmitRegForm'] == expect_auto_submit
+
     def test_tpa_hint(self):
         """
         Test that if tpa_hint is provided, the context returns the third party auth provider
@@ -257,7 +282,7 @@ class MFEContextViewTest(ThirdPartyAuthTestMixin, APITestCase):
             'goals': {
                 'name': 'goals',
                 'type': 'textarea',
-                'label': "Tell us why you're interested in {platform_name}".format(
+                'label': "Tell us why you're interested in {platform_name}".format(  # noqa: UP032
                     platform_name=settings.PLATFORM_NAME
                 ),
                 'error_message': '',
@@ -359,13 +384,13 @@ class MFEContextViewTest(ThirdPartyAuthTestMixin, APITestCase):
         Test MFE Context API serialized response
         """
         response = self.client.get(self.url, self.query_params)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)  # noqa: PT009
 
         params = {
             'next': self.query_params['next']
         }
 
-        self.assertEqual(
+        self.assertEqual(  # noqa: PT009
             response.data,
             self.get_context(params)
         )
@@ -375,10 +400,10 @@ class MFEContextViewTest(ThirdPartyAuthTestMixin, APITestCase):
         Test MFE Context API response keys
         """
         response = self.client.get(self.url, self.query_params)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)  # noqa: PT009
 
         response_keys = set(response.data.keys())
-        self.assertSetEqual(
+        self.assertSetEqual(  # noqa: PT009
             response_keys,
             {
                 'contextData',

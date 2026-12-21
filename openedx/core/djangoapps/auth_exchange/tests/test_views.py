@@ -6,12 +6,10 @@ Tests for OAuth token exchange views
 
 import json
 import unittest
-from datetime import timedelta
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import ddt
 import httpretty
-from django.conf import settings
 from django.test import TestCase
 from django.test.utils import override_settings
 from django.urls import reverse
@@ -20,14 +18,15 @@ from oauth2_provider.models import Application
 from rest_framework.test import APIClient
 from social_django.models import Partial
 
-from openedx.core.djangoapps.oauth_dispatch import jwt as jwt_api
-from openedx.core.djangoapps.oauth_dispatch.adapters import DOTAdapter
-from openedx.core.djangoapps.oauth_dispatch.tests import factories as dot_factories
 from common.djangoapps.student.tests.factories import UserFactory
 from common.djangoapps.third_party_auth.tests.utils import (
     ThirdPartyOAuthTestMixinFacebook,
     ThirdPartyOAuthTestMixinGoogle,
 )
+from openedx.core.djangoapps.oauth_dispatch import jwt as jwt_api
+from openedx.core.djangoapps.oauth_dispatch.adapters import DOTAdapter
+from openedx.core.djangoapps.oauth_dispatch.tests import factories as dot_factories
+from openedx.core.djangolib.testing.utils import skip_unless_lms
 
 from .mixins import DOTAdapterMixin
 from .utils import TPA_FEATURE_ENABLED, TPA_FEATURES_KEY, AccessTokenExchangeTestMixin
@@ -145,7 +144,7 @@ class DOTAccessTokenExchangeViewTestGoogle(
     pass  # lint-amnesty, pylint: disable=unnecessary-pass
 
 
-@unittest.skipUnless(settings.FEATURES.get("ENABLE_OAUTH2_PROVIDER"), "OAuth2 not enabled")
+@skip_unless_lms
 class TestLoginWithAccessTokenView(TestCase):
     """
     Tests for LoginWithAccessTokenView
@@ -157,7 +156,7 @@ class TestLoginWithAccessTokenView(TestCase):
 
     def _get_response(self, access_token, token_type='Bearer'):
         url = reverse("login_with_access_token")
-        return self.client.post(url, HTTP_AUTHORIZATION=f"{token_type} {access_token}".encode('utf-8'))
+        return self.client.post(url, HTTP_AUTHORIZATION=f"{token_type} {access_token}".encode('utf-8'))  # noqa: UP012
 
     def _verify_response(self, access_token, expected_status_code, token_type='Bearer', expected_cookie_name=None):
         """
@@ -240,7 +239,7 @@ class TestLoginWithAccessTokenView(TestCase):
             'error_code': 'non_asymmetric_token',
             'developer_message': 'Only asymmetric jwt are supported.'
         }
-        self.assertDictEqual(error_msg, json.loads(response.content))
+        self.assertDictEqual(error_msg, json.loads(response.content))  # noqa: PT009
         assert '_auth_user_id' not in self.client.session
         assert response.status_code == 401
 
@@ -254,7 +253,7 @@ class TestLoginWithAccessTokenView(TestCase):
             'error_code': 'account_disabled',
             'developer_message': 'User account is disabled.'
         }
-        self.assertDictEqual(error_msg, json.loads(response.content))
+        self.assertDictEqual(error_msg, json.loads(response.content))  # noqa: PT009
         assert '_auth_user_id' not in self.client.session
         assert response.status_code == 401
 

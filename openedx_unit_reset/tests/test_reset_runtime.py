@@ -24,7 +24,7 @@ django.setup()
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
-from django.db import connection, models, transaction
+from django.db import DatabaseError, connection, models, transaction
 from django.utils import timezone
 from opaque_keys.edx.keys import CourseKey, UsageKey
 from openedx_unit_reset import services, tasks
@@ -123,6 +123,29 @@ class ResetRuntimeTests(unittest.TestCase):
     def reset_completion(self, sender, user_id, course_id, usage_id, score_deleted):
         self.assertTrue(score_deleted)
         SavedCompletion.objects.filter(user_id=user_id, block_key=UsageKey.from_string(usage_id)).update(value=0)
+
+    def test_retry_only_once_before_quiz_changes(self):
+        conflict = DatabaseError('concurrent first lock')
+        conflict.__cause__ = Exception()
+        conflict.__cause__.sqlstate = '23505'
+        with patch.object(connection, 'vendor', 'postgresql'), patch.object(
+            services, '_lock_quiz_attempt', side_effect=conflict
+        ) as lock:
+            with self.assertRaises(DatabaseError):
+                services.reset_quiz_session_for_current_user(self.request, str(COURSE), str(self.unit))
+        self.assertEqual(lock.call_count, 2)
+        self.assertFalse(self.reset_calls)
+
+    def test_no_replay_after_quiz_mutation_started(self):
+        conflict = DatabaseError('serialization conflict')
+        conflict.__cause__ = Exception()
+        conflict.__cause__.sqlstate = '40001'
+        with patch.object(connection, 'vendor', 'postgresql'), patch.object(
+            services, '_lock_quiz_attempt', return_value=(None, None)
+        ), patch.object(services, '_reset_locked_quiz_attempt', side_effect=conflict) as apply_reset:
+            with self.assertRaises(DatabaseError):
+                services.reset_quiz_session_for_current_user(self.request, str(COURSE), str(self.unit))
+        self.assertEqual(apply_reset.call_count, 1)
 
     def test_selected_quiz_reset_preserves_quiz_one_final_and_unselected_problem(self):
         before = {key: SavedModule.objects.values().get(module_state_key=key)

@@ -20,7 +20,7 @@ from xmodule.tests import DATA_DIR, get_test_system, prepare_block_runtime
 from xmodule.tests.xml import XModuleXmlImportTest
 from xmodule.tests.xml import factories as xml
 from xmodule.validation import StudioValidationMessage
-from xmodule.x_module import AUTHOR_VIEW, STUDENT_VIEW
+from xmodule.x_module import AUTHOR_VIEW, STUDENT_VIEW, XModuleMixin
 
 ORG = 'test_org'
 COURSE = 'conditional'      # name of directory with course data
@@ -84,6 +84,7 @@ class ConditionalFactory:
         else:
             source_block = Mock(name='source_block')
             source_block.location = source_location
+            source_block.usage_key = source_location
 
         source_block.visible_to_staff_only = source_visible_to_staff_only
         source_block.runtime = system
@@ -97,6 +98,7 @@ class ConditionalFactory:
         child_block.runtime = system
         child_block.render = lambda view, context=None: system.render(child_block, view, context)
         child_block.location = source_location.replace(category='html', name='child')
+        child_block.usage_key = child_block.location
 
         def visible_to_nonstaff_users(desc):
             """
@@ -121,7 +123,7 @@ class ConditionalFactory:
             'conditional_attr': 'attempted',
             'conditional_value': 'true',
             'xml_attributes': {'attempted': 'true'},
-            'children': [child_block.location],
+            'children': [child_block.usage_key],
         })
 
         cond_block = ConditionalBlock(
@@ -156,7 +158,7 @@ class ConditionalBlockBasicTest(unittest.TestCase):
         for attempted in ["false", "true"]:
             for icon_class in ['other', 'problem', 'video']:
                 blocks['source_block'].is_attempted = attempted
-                blocks['child_block'].get_icon_class = lambda: icon_class  # lint-amnesty, pylint: disable=cell-var-from-loop
+                blocks['child_block'].get_icon_class = lambda: icon_class  # lint-amnesty, pylint: disable=cell-var-from-loop  # noqa: B023
                 assert blocks['cond_block'].get_icon_class() == icon_class
 
     def test_get_html(self):
@@ -225,7 +227,7 @@ class ConditionalBlockXmlTest(unittest.TestCase):
             block.add_xml_to_node(child)
         self.test_system = get_test_system(add_get_block_overrides=True)
         self.test_system.add_block_as_child_node = add_block_as_child_node
-        self.modulestore = XMLModuleStore(DATA_DIR, source_dirs=['conditional_and_poll'])
+        self.modulestore = XMLModuleStore(DATA_DIR, source_dirs=['conditional_and_poll'], xblock_mixins=(XModuleMixin,))
         courses = self.modulestore.get_courses()
         assert len(courses) == 1
         self.course = courses[0]
@@ -236,7 +238,7 @@ class ConditionalBlockXmlTest(unittest.TestCase):
 
     @patch('xmodule.x_module.block_global_local_resource_url')
     @patch.dict(settings.FEATURES, {'ENABLE_EDXNOTES': False})
-    def test_conditional_block(self, _):
+    def test_conditional_block(self, _):  # noqa: PT019
         """Make sure that conditional block works"""
         # edx - HarvardX
         # cond_test - ER22x
@@ -291,7 +293,7 @@ class ConditionalBlockXmlTest(unittest.TestCase):
             dummy_scope_ids,
         )
 
-        new_run = conditional.location.course_key.run  # lint-amnesty, pylint: disable=unused-variable
+        new_run = conditional.location.course_key.run  # lint-amnesty, pylint: disable=unused-variable  # noqa: F841
         assert conditional.sources_list[0] == BlockUsageLocator.from_string(conditional.xml_attributes['sources'])\
             .replace(run=dummy_location.course_key.run)
 
@@ -335,7 +337,7 @@ class ConditionalBlockXmlTest(unittest.TestCase):
             'message': 'You must complete {link} before you can access this unit.',
             'sources': ''
         }
-        self.assertDictEqual(blocks['cond_block'].xml_attributes, expected_xml_attributes)
+        self.assertDictEqual(blocks['cond_block'].xml_attributes, expected_xml_attributes)  # noqa: PT009
 
 
 class ConditionalBlockStudioTest(XModuleXmlImportTest):

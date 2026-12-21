@@ -3,20 +3,22 @@ Tests for the recently enrolled messaging within the Dashboard.
 """
 
 import datetime
+from zoneinfo import ZoneInfo
 
 import ddt
 from django.urls import reverse
 from django.utils.timezone import now
 from opaque_keys.edx import locator
-from pytz import UTC
 
-from common.test.utils import XssTestMixin
 from common.djangoapps.student.models import CourseEnrollment, DashboardConfiguration
 from common.djangoapps.student.tests.factories import UserFactory
 from common.djangoapps.student.views import get_course_enrollments
 from common.djangoapps.student.views.dashboard import _get_recently_enrolled_courses
+from common.test.utils import XssTestMixin
 from openedx.core.djangolib.testing.utils import skip_unless_lms
-from xmodule.modulestore.tests.django_utils import ModuleStoreTestCase  # lint-amnesty, pylint: disable=wrong-import-order
+from xmodule.modulestore.tests.django_utils import (
+    ModuleStoreTestCase,  # lint-amnesty, pylint: disable=wrong-import-order
+)
 from xmodule.modulestore.tests.factories import CourseFactory  # lint-amnesty, pylint: disable=wrong-import-order
 
 
@@ -40,7 +42,7 @@ class TestRecentEnrollments(ModuleStoreTestCase, XssTestMixin):
         # Old Course
         old_course_location = locator.CourseLocator('Org0', 'Course0', 'Run0')
         __, enrollment = self._create_course_and_enrollment(old_course_location)
-        enrollment.created = datetime.datetime(1900, 12, 31, 0, 0, 0, 0, tzinfo=UTC)
+        enrollment.created = datetime.datetime(1900, 12, 31, 0, 0, 0, 0, tzinfo=ZoneInfo("UTC"))
         enrollment.save()
 
         # New Course
@@ -97,7 +99,7 @@ class TestRecentEnrollments(ModuleStoreTestCase, XssTestMixin):
         # Create a number of new enrollments and courses, and force their creation behind
         # the first enrollment
         courses = []
-        for idx, seconds_past in zip(list(range(2, 6)), [5, 10, 15, 20]):
+        for idx, seconds_past in zip(list(range(2, 6)), [5, 10, 15, 20]):  # noqa: B905
             course_location = locator.CourseLocator(
                 f'Org{idx}',
                 f'Course{idx}',

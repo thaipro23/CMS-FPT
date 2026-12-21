@@ -3,18 +3,23 @@
 import edx_api_doc_tools as apidocs
 from django.utils.translation import gettext_lazy as _
 from opaque_keys.edx.keys import CourseKey
+from openedx_authz.constants.permissions import (
+    COURSES_MANAGE_PAGES_AND_RESOURCES,
+    COURSES_VIEW_PAGES_AND_RESOURCES,
+)
 from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from openedx.core.djangoapps.authz.constants import LegacyAuthoringPermission
+from openedx.core.djangoapps.authz.decorators import user_has_course_permission
+from openedx.core.lib.api.view_utils import DeveloperErrorViewMixin, verify_course_exists, view_auth_classes
 from xmodule.modulestore.django import modulestore
 from xmodule.modulestore.exceptions import ItemNotFoundError
 
-from common.djangoapps.student.auth import has_studio_read_access, has_studio_write_access
-from openedx.core.lib.api.view_utils import DeveloperErrorViewMixin, verify_course_exists, view_auth_classes
-from ..serializers import CourseTabSerializer, CourseTabUpdateSerializer, TabIDLocatorSerializer
-from ....toggles import use_new_custom_pages
 from ....views.tabs import edit_tab_handler, get_course_tabs, reorder_tabs_handler
+from ..serializers import CourseTabSerializer, CourseTabUpdateSerializer, TabIDLocatorSerializer
 
 
 @view_auth_classes(is_authenticated=True)
@@ -79,24 +84,25 @@ class CourseTabListView(DeveloperErrorViewMixin, APIView):
         ```
         """
         course_key = CourseKey.from_string(course_id)
-        if not use_new_custom_pages(course_key):
-            return Response(status=status.HTTP_403_FORBIDDEN)
-        if not has_studio_read_access(request.user, course_key):
+        if not user_has_course_permission(
+            request.user,
+            COURSES_VIEW_PAGES_AND_RESOURCES.identifier,
+            course_key,
+            LegacyAuthoringPermission.READ,
+        ):
             self.permission_denied(request)
 
         course_block = modulestore().get_course(course_key)
         tabs_to_render = get_course_tabs(course_block, request.user)
         serializedCourseTabs = CourseTabSerializer(tabs_to_render, many=True).data
-        if use_new_custom_pages(course_key):
-            json_tabs = []
-            for tab in serializedCourseTabs:
-                if tab.get('type') == 'static_tab':
-                    url_slug = tab.get('settings').get('url_slug')
-                    static_tab_loc = course_block.id.make_usage_key("static_tab", url_slug)
-                    tab["id"] = str(static_tab_loc)
-                    json_tabs.append(tab)
-            return Response(json_tabs)
-        return Response(serializedCourseTabs)
+        json_tabs = []
+        for tab in serializedCourseTabs:
+            if tab.get('type') == 'static_tab':
+                url_slug = tab.get('settings').get('url_slug')
+                static_tab_loc = course_block.id.make_usage_key("static_tab", url_slug)
+                tab["id"] = str(static_tab_loc)
+                json_tabs.append(tab)
+        return Response(json_tabs)
 
 
 @view_auth_classes(is_authenticated=True)
@@ -154,7 +160,12 @@ class CourseTabSettingsView(DeveloperErrorViewMixin, APIView):
         without any content.
         """
         course_key = CourseKey.from_string(course_id)
-        if not has_studio_write_access(request.user, course_key):
+        if not user_has_course_permission(
+            request.user,
+            COURSES_MANAGE_PAGES_AND_RESOURCES.identifier,
+            course_key,
+            LegacyAuthoringPermission.WRITE,
+        ):
             self.permission_denied(request)
 
         tab_id_locator = TabIDLocatorSerializer(data=request.query_params)
@@ -226,7 +237,12 @@ class CourseTabReorderView(DeveloperErrorViewMixin, APIView):
         without any content.
         """
         course_key = CourseKey.from_string(course_id)
-        if not has_studio_write_access(request.user, course_key):
+        if not user_has_course_permission(
+            request.user,
+            COURSES_MANAGE_PAGES_AND_RESOURCES.identifier,
+            course_key,
+            LegacyAuthoringPermission.WRITE,
+        ):
             self.permission_denied(request)
 
         course_block = modulestore().get_course(course_key)

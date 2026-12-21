@@ -1,5 +1,7 @@
 # CMS-FPT — bản đồ mã nguồn
 
+[Nâng cấp Verawood](docs/VERAWOOD_FPT.md) · [chuẩn bị môi trường build](scripts/fpt-verawood-upgrade.sh) · [kiểm tra mount, FEID, Learning](scripts/fpt-ui-setup.sh)
+
 Rà soát tại `c68efc2fcbae18eb1f7266a0fdcfee263d693496` (15/10/2026).
 Catalog chứa cả core; truy vấn mặc định ưu tiên plugin FPT. Chạy `check` trước khi dùng.
 

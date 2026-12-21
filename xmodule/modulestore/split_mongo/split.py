@@ -60,19 +60,13 @@ import datetime
 import logging
 from collections import defaultdict
 from importlib import import_module
+from zoneinfo import ZoneInfo
 
 from bson.objectid import ObjectId
 from ccx_keys.locator import CCXBlockUsageLocator, CCXLocator
 from opaque_keys.edx.keys import CourseKey
-from opaque_keys.edx.locator import (
-    BlockUsageLocator,
-    CourseLocator,
-    DefinitionLocator,
-    LibraryLocator,
-    LocalId,
-)
+from opaque_keys.edx.locator import BlockUsageLocator, CourseLocator, DefinitionLocator, LibraryLocator, LocalId
 from path import Path as path
-from pytz import UTC
 from xblock.core import XBlock
 from xblock.fields import Reference, ReferenceList, ReferenceValueDict, Scope
 
@@ -88,7 +82,7 @@ from xmodule.modulestore import (
     ModuleStoreEnum,
     ModuleStoreWriteBase,
     SortedAssetList,
-    inheritance
+    inheritance,
 )
 from xmodule.modulestore.exceptions import (
     DuplicateCourseError,
@@ -96,14 +90,14 @@ from xmodule.modulestore.exceptions import (
     InsufficientSpecificationError,
     MultipleCourseBlocksFound,
     MultipleLibraryBlocksFound,
-    VersionConflictError
+    VersionConflictError,
 )
 from xmodule.modulestore.split_mongo import CourseEnvelope
-from xmodule.modulestore.split_mongo.mongo_connection import DuplicateKeyError, DjangoFlexPersistenceBackend
+from xmodule.modulestore.split_mongo.mongo_connection import DjangoFlexPersistenceBackend, DuplicateKeyError
 from xmodule.modulestore.store_utilities import DETACHED_XBLOCK_TYPES
 from xmodule.partitions.partitions_service import PartitionService
-from xmodule.util.misc import get_library_or_course_attribute
 from xmodule.util.keys import BlockKey, derive_key
+from xmodule.util.misc import get_library_or_course_attribute
 
 from ..exceptions import ItemNotFoundError
 from .runtime import SplitModuleStoreRuntime
@@ -179,7 +173,7 @@ class SplitBulkWriteRecord(BulkOpsRecord):  # lint-amnesty, pylint: disable=miss
         self.structures[structure['_id']] = structure
 
     def __repr__(self):
-        return "SplitBulkWriteRecord<{!r}, {!r}, {!r}, {!r}, {!r}>".format(
+        return "SplitBulkWriteRecord<{!r}, {!r}, {!r}, {!r}, {!r}>".format(  # noqa: UP032
             self._active_count,
             self.initial_index,
             self.index,
@@ -481,7 +475,7 @@ class SplitBulkWriteMixin(BulkOperationsMixin):
         new_structure['_id'] = ObjectId()
         new_structure['previous_version'] = structure['_id']
         new_structure['edited_by'] = user_id
-        new_structure['edited_on'] = datetime.datetime.now(UTC)
+        new_structure['edited_on'] = datetime.datetime.now(ZoneInfo("UTC"))
         new_structure['schema_version'] = self.SCHEMA_VERSION
 
         # If we're in a bulk write, update the structure used there, and mark it as dirty
@@ -499,7 +493,7 @@ class SplitBulkWriteMixin(BulkOperationsMixin):
 
         original_usage = block_data.edit_info.original_usage
         original_usage_version = block_data.edit_info.original_usage_version
-        block_data.edit_info.edited_on = datetime.datetime.now(UTC)
+        block_data.edit_info.edited_on = datetime.datetime.now(ZoneInfo("UTC"))
         block_data.edit_info.edited_by = user_id
         block_data.edit_info.previous_version = block_data.edit_info.update_version
         block_data.edit_info.update_version = update_version
@@ -1002,7 +996,7 @@ class SplitMongoModuleStore(SplitBulkWriteMixin, ModuleStoreWriteBase):
 
             if len(course_block) > 1:
                 raise MultipleCourseBlocksFound(
-                    "Expected 1 course block to be found in the course, but found {}".format(len(course_block))
+                    "Expected 1 course block to be found in the course, but found {}".format(len(course_block))  # noqa: UP032  # pylint: disable=line-too-long
                 )
             course_summary = extract_course_summary(course_block[0])
             courses_summaries.append(
@@ -1043,7 +1037,7 @@ class SplitMongoModuleStore(SplitBulkWriteMixin, ModuleStoreWriteBase):
 
             if len(library_block) > 1:
                 raise MultipleLibraryBlocksFound(
-                    "Expected 1 library block, but found {}".format(len(library_block))
+                    "Expected 1 library block, but found {}".format(len(library_block))  # noqa: UP032
                 )
 
             library_block_fields = library_block[0].fields
@@ -1499,7 +1493,7 @@ class SplitMongoModuleStore(SplitBulkWriteMixin, ModuleStoreWriteBase):
             "fields": new_def_data,
             "edit_info": {
                 "edited_by": user_id,
-                "edited_on": datetime.datetime.now(UTC),
+                "edited_on": datetime.datetime.now(ZoneInfo("UTC")),
                 "previous_version": None,
                 "original_version": new_id,
             },
@@ -1520,7 +1514,7 @@ class SplitMongoModuleStore(SplitBulkWriteMixin, ModuleStoreWriteBase):
             for key, value in new_def_data.items():
                 if key not in old_definition['fields'] or value != old_definition['fields'][key]:
                     return True
-            for key, value in old_definition.get('fields', {}).items():
+            for key, value in old_definition.get('fields', {}).items():  # noqa: B007
                 if key not in new_def_data:
                     return True
 
@@ -1547,7 +1541,7 @@ class SplitMongoModuleStore(SplitBulkWriteMixin, ModuleStoreWriteBase):
         new_definition['_id'] = ObjectId()
         new_definition['fields'] = new_def_data
         new_definition['edit_info']['edited_by'] = user_id
-        new_definition['edit_info']['edited_on'] = datetime.datetime.now(UTC)
+        new_definition['edit_info']['edited_on'] = datetime.datetime.now(ZoneInfo("UTC"))
         # previous version id
         new_definition['edit_info']['previous_version'] = old_definition['_id']
         new_definition['schema_version'] = self.SCHEMA_VERSION
@@ -1886,7 +1880,7 @@ class SplitMongoModuleStore(SplitBulkWriteMixin, ModuleStoreWriteBase):
                 new_fields.update(definition_fields)
                 definition_id = self._update_definition_from_data(locator, old_def, new_fields, user_id).definition_id
                 root_block.definition = definition_id
-                root_block.edit_info.edited_on = datetime.datetime.now(UTC)
+                root_block.edit_info.edited_on = datetime.datetime.now(ZoneInfo("UTC"))
                 root_block.edit_info.edited_by = user_id
                 root_block.edit_info.previous_version = root_block.edit_info.update_version
                 root_block.edit_info.update_version = new_id
@@ -1906,7 +1900,7 @@ class SplitMongoModuleStore(SplitBulkWriteMixin, ModuleStoreWriteBase):
                 'course': get_library_or_course_attribute(locator),
                 'run': locator.run,
                 'edited_by': user_id,
-                'edited_on': datetime.datetime.now(UTC),
+                'edited_on': datetime.datetime.now(ZoneInfo("UTC")),
                 'versions': versions_dict,
                 'schema_version': self.SCHEMA_VERSION,
                 'search_targets': search_targets or {},
@@ -2414,7 +2408,7 @@ class SplitMongoModuleStore(SplitBulkWriteMixin, ModuleStoreWriteBase):
             dest_info.edit_info.previous_version = dest_info.edit_info.update_version
             dest_info.edit_info.update_version = old_dest_structure_version
             dest_info.edit_info.edited_by = user_id
-            dest_info.edit_info.edited_on = datetime.datetime.now(UTC)
+            dest_info.edit_info.edited_on = datetime.datetime.now(ZoneInfo("UTC"))
 
             orphans = orig_descendants - new_descendants
             for orphan in orphans:
@@ -2483,7 +2477,7 @@ class SplitMongoModuleStore(SplitBulkWriteMixin, ModuleStoreWriteBase):
             # from draft to published as part of publishing workflow.
             # Setting it to the source_block_info structure version here breaks split_draft's has_changes() method.
             new_block_info.edit_info.edited_by = user_id
-            new_block_info.edit_info.edited_on = datetime.datetime.now(UTC)
+            new_block_info.edit_info.edited_on = datetime.datetime.now(ZoneInfo("UTC"))
             new_block_info.edit_info.original_usage = str(usage_key.replace(branch=None, version_guid=None))
             new_block_info.edit_info.original_usage_version = source_block_info.edit_info.update_version
             dest_structure['blocks'][new_block_key] = new_block_info
@@ -2523,16 +2517,45 @@ class SplitMongoModuleStore(SplitBulkWriteMixin, ModuleStoreWriteBase):
             # The supplied UsageKey is of the wrong type, so it can't possibly be stored in this modulestore.
             raise ItemNotFoundError(usage_locator)
 
+        # Send pre delete event signal before deleting any item
+        self._emit_pre_item_delete_signal(usage_locator, user_id)
+
         with self.bulk_operations(usage_locator.course_key):
             original_structure = self._lookup_course(usage_locator.course_key).structure
             block_key = BlockKey.from_usage_key(usage_locator)
             if original_structure['root'] == block_key:
                 raise ValueError("Cannot delete the root of a course")
             if block_key not in original_structure['blocks']:
-                raise ValueError("Cannot delete block_key {} from course {}, because that block does not exist.".format(
-                    block_key,
-                    usage_locator,
-                ))
+                # When user move a full sub-section to another section
+                # These changes are in draft-branch only and when user delete this moved
+                # section, we need to delete it from draft-branch
+                draft_course_key = usage_locator.course_key.for_branch(ModuleStoreEnum.BranchName.draft)
+                try:
+                    draft_structure = self._lookup_course(draft_course_key).structure
+                    if block_key in draft_structure['blocks']:
+                        # Block exists in draft, use draft structure instead
+                        original_structure = draft_structure
+                        log.info("Block %s found in draft branch, proceeding with deletion from draft", block_key)
+                    else:
+                        raise ValueError(
+                            (  # noqa: UP032
+                                "Cannot delete block_key {} from course {}, "
+                                "because that block does not exist in either branch."
+                            ).format(
+                                block_key,
+                                usage_locator,
+                            )
+                        )
+                except ItemNotFoundError as exc:
+                    raise ValueError(
+                        (  # noqa: UP032
+                            "Cannot delete block_key {} from course {}, "
+                            "because that block does not exist."
+                        ).format(
+                            block_key,
+                            usage_locator,
+                        )
+                    ) from exc
             index_entry = self._get_index_if_valid(usage_locator.course_key, force)
             new_structure = self.version_structure(usage_locator.course_key, original_structure, user_id)
             new_blocks = new_structure['blocks']
@@ -2541,7 +2564,7 @@ class SplitMongoModuleStore(SplitBulkWriteMixin, ModuleStoreWriteBase):
             for parent_block_key in parent_block_keys:
                 parent_block = new_blocks[parent_block_key]
                 parent_block.fields['children'].remove(block_key)
-                parent_block.edit_info.edited_on = datetime.datetime.now(UTC)
+                parent_block.edit_info.edited_on = datetime.datetime.now(ZoneInfo("UTC"))
                 parent_block.edit_info.edited_by = user_id
                 parent_block.edit_info.previous_version = parent_block.edit_info.update_version
                 parent_block.edit_info.update_version = new_id
@@ -2696,7 +2719,7 @@ class SplitMongoModuleStore(SplitBulkWriteMixin, ModuleStoreWriteBase):
         """
         try:
             course_assets = self._lookup_course(course_key).structure.get('assets', {})
-        except (InsufficientSpecificationError, VersionConflictError) as err:  # lint-amnesty, pylint: disable=unused-variable
+        except (InsufficientSpecificationError, VersionConflictError) as err:  # lint-amnesty, pylint: disable=unused-variable  # noqa: F841
             log.warning('Error finding assets for org "%s" course "%s" on asset '
                         'request. Either version of course_key is None or invalid.',
                         course_key.org, course_key.course)
@@ -3056,7 +3079,7 @@ class SplitMongoModuleStore(SplitBulkWriteMixin, ModuleStoreWriteBase):
             'previous_version': None,
             'original_version': new_id,
             'edited_by': user_id,
-            'edited_on': datetime.datetime.now(UTC),
+            'edited_on': datetime.datetime.now(ZoneInfo("UTC")),
             'blocks': blocks,
             'schema_version': self.SCHEMA_VERSION,
         }
@@ -3122,7 +3145,7 @@ class SplitMongoModuleStore(SplitBulkWriteMixin, ModuleStoreWriteBase):
             destination_block.edit_info.previous_version = previous_version
             destination_block.edit_info.update_version = destination_version
             destination_block.edit_info.edited_by = user_id
-            destination_block.edit_info.edited_on = datetime.datetime.now(UTC)
+            destination_block.edit_info.edited_on = datetime.datetime.now(ZoneInfo("UTC"))
         else:
             destination_block = self._new_block(
                 user_id, new_block.block_type,
@@ -3196,7 +3219,7 @@ class SplitMongoModuleStore(SplitBulkWriteMixin, ModuleStoreWriteBase):
             'fields': block_fields,
             'asides': asides,
             'edit_info': {
-                'edited_on': datetime.datetime.now(UTC),
+                'edited_on': datetime.datetime.now(ZoneInfo("UTC")),
                 'edited_by': user_id,
                 'previous_version': None,
                 'update_version': new_id
@@ -3228,7 +3251,7 @@ class SplitMongoModuleStore(SplitBulkWriteMixin, ModuleStoreWriteBase):
                 tmp_new_asides_data[aside_type] = asd
 
             result_list = []
-            for i, aside in enumerate(block.asides):  # lint-amnesty, pylint: disable=unused-variable
+            for i, aside in enumerate(block.asides):  # lint-amnesty, pylint: disable=unused-variable  # noqa: B007
                 if aside['aside_type'] in tmp_new_asides_data:
                     result_list.append(tmp_new_asides_data.pop(aside['aside_type']))
                     updated = True

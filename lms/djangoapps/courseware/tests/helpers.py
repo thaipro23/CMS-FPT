@@ -3,8 +3,6 @@ Helpers for courseware tests.
 """
 
 
-import ast
-import re
 import json
 from collections import OrderedDict
 from datetime import timedelta
@@ -19,20 +17,29 @@ from django.utils.timezone import now
 from xblock.field_data import DictFieldData
 
 from common.djangoapps.edxmako.shortcuts import render_to_string
-from lms.djangoapps.courseware.access import has_access
-from lms.djangoapps.courseware.utils import verified_upgrade_deadline_link
-from lms.djangoapps.courseware.masquerade import MasqueradeView
-from lms.djangoapps.courseware.masquerade import setup_masquerade
-from lms.djangoapps.lms_xblock.field_data import LmsFieldData
-from openedx.core.djangoapps.content.course_overviews.models import CourseOverview
-from openedx.core.lib.url_utils import quote_slashes
 from common.djangoapps.student.models import CourseEnrollment, Registration
 from common.djangoapps.student.tests.factories import CourseEnrollmentFactory, UserFactory
 from common.djangoapps.util.date_utils import strftime_localized_html
+from lms.djangoapps.courseware.access import has_access
+from lms.djangoapps.courseware.masquerade import MasqueradeView, setup_masquerade
+from lms.djangoapps.courseware.utils import verified_upgrade_deadline_link
+from lms.djangoapps.lms_xblock.field_data import LmsFieldData
+from openedx.core.djangoapps.content.course_overviews.models import CourseOverview
+from openedx.core.lib.url_utils import quote_slashes
 from xmodule.modulestore.django import modulestore  # lint-amnesty, pylint: disable=wrong-import-order
-from xmodule.modulestore.tests.django_utils import TEST_DATA_SPLIT_MODULESTORE, ModuleStoreTestCase  # lint-amnesty, pylint: disable=wrong-import-order
-from xmodule.modulestore.tests.factories import CourseFactory, BlockFactory  # lint-amnesty, pylint: disable=wrong-import-order
-from xmodule.tests import get_test_descriptor_system, get_test_system, prepare_block_runtime  # lint-amnesty, pylint: disable=wrong-import-order
+from xmodule.modulestore.tests.django_utils import (  # lint-amnesty, pylint: disable=wrong-import-order
+    TEST_DATA_SPLIT_MODULESTORE,
+    ModuleStoreTestCase,
+)
+from xmodule.modulestore.tests.factories import (  # lint-amnesty, pylint: disable=wrong-import-order
+    BlockFactory,
+    CourseFactory,
+)
+from xmodule.tests import (  # lint-amnesty, pylint: disable=wrong-import-order
+    get_test_descriptor_system,
+    get_test_system,
+    prepare_block_runtime,
+)
 
 
 class BaseTestXmodule(ModuleStoreTestCase):
@@ -426,6 +433,7 @@ def get_expiration_banner_text(user, course, language='en'):  # lint-amnesty, py
     if upgrade_deadline:
         formatted_upgrade_deadline = strftime_localized_html(upgrade_deadline, 'SHORT_DATE')
 
+        # ruff: disable[UP032]
         bannerText = '<strong>Audit Access Expires {expiration_date}</strong><br>\
                      You lose all access to this course, including your progress, on {expiration_date}.\
                      <br>Upgrade by {upgrade_deadline} to get unlimited access to the course as long as it exists\
@@ -435,26 +443,39 @@ def get_expiration_banner_text(user, course, language='en'):  # lint-amnesty, py
             upgrade_link=upgrade_link,
             upgrade_deadline=formatted_upgrade_deadline
         )
+        # ruff: enable[UP032]
     else:
+        # ruff: disable[UP032]
         bannerText = '<strong>Audit Access Expires {expiration_date}</strong><br>\
                      You lose all access to this course, including your progress, on {expiration_date}.\
                      '.format(
             expiration_date=formatted_expiration_date
         )
+        # ruff: enable[UP032]
     return bannerText
 
 
-def get_context_dict_from_string(data):
+def get_context_from_dict(data):
     """
-    Retrieve dictionary from string.
-    """
-    # Replace tuple and un-necessary info from inside string and get the dictionary.
-    cleaned_data = data.split('((\'video.html\',')[1].replace("),\n {})", '').strip()
-    # Omit user_id validation
-    cleaned_data_without_user = re.sub(".*user_id.*\n?", '', cleaned_data)
+     Retrieve validated dictionary from template's contextual data.
 
-    validated_data = ast.literal_eval(cleaned_data_without_user)
-    validated_data['metadata'] = OrderedDict(
-        sorted(json.loads(validated_data['metadata']).items(), key=lambda t: t[0])
-    )
+    Args:
+        data: The context dictionary to validate
+
+    Returns:
+        dict: context dictionary
+    """
+    # Make a copy to avoid modifying the original dict
+    validated_data = data.copy()
+
+    # Omit user_id validation
+    validated_data.pop('user_id', None)
+
+    # Handle metadata field - parse and sort to ensure consistent ordering
+    if 'metadata' in validated_data and validated_data['metadata'] is not None:
+        metadata_dict = json.loads(validated_data['metadata'])
+        validated_data['metadata'] = OrderedDict(
+            sorted(metadata_dict.items(), key=lambda t: t[0])
+        )
+
     return validated_data

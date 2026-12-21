@@ -5,7 +5,6 @@ Code to manage fetching and storing the metadata of IdPs.
 
 import logging
 
-import requests
 from celery import shared_task
 from django.core.exceptions import ObjectDoesNotExist
 from edx_django_utils.monitoring import set_code_owner_attribute
@@ -18,8 +17,8 @@ from common.djangoapps.third_party_auth.utils import (
     MetadataParseError,
     SAMLMetadataURLError,
     create_or_update_bulk_saml_provider_data,
+    fetch_saml_metadata_response,
     parse_metadata_xml,
-    validate_saml_metadata_url,
 )
 
 log = logging.getLogger(__name__)
@@ -76,9 +75,9 @@ def fetch_saml_metadata():
     failure_messages = []  # We return the length of this array for num_failed
     for url, entity_ids in url_map.items():
         try:
-            validate_saml_metadata_url(url)
             log.info("Fetching %s", url)
-            response = requests.get(url, verify=True, timeout=30)  # May raise HTTPError or SSLError or ConnectionError
+            # Validates the URL and every redirect. May raise SAMLMetadataURLError, SSLError or ConnectionError
+            response = fetch_saml_metadata_response(url)
             response.raise_for_status()  # May raise an HTTPError
 
             try:
@@ -97,15 +96,19 @@ def fetch_saml_metadata():
                     num_updated += 1
                 else:
                     log.info(f"→ Updated existing SAMLProviderData. Nothing has changed for entityID {entity_id}")
-        except (exceptions.SSLError, exceptions.HTTPError, exceptions.RequestException,
-                MetadataParseError, SAMLMetadataURLError) as error:
+        except (
+            exceptions.SSLError,
+            exceptions.HTTPError,
+            exceptions.RequestException,
+            MetadataParseError,
+            SAMLMetadataURLError,
+        ) as error:
             # Catch and process exception in case of errors during fetching and processing saml metadata.
             # Here is a description of each exception.
             # SSLError is raised in case of errors caused by SSL (e.g. SSL cer verification failure etc.)
             # HTTPError is raised in case of unexpected status code (e.g. 500 error etc.)
             # RequestException is the base exception for any request related error that "requests" lib raises.
             # MetadataParseError is raised if there is error in the fetched meta data (e.g. missing @entityID etc.)
-            # SAMLMetadataURLError is raised if the URL fails security validation.
 
             log.exception(str(error))
             failure_messages.append(
