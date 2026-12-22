@@ -3,6 +3,8 @@ name: FPT UI Static Validation
 on:
   push:
     branches:
+      - build/server-test
+      - build/production
       - fpt-indigo-ui
       - upgrade/verawood-fpt-20261221
   pull_request:
@@ -71,6 +73,9 @@ jobs:
 
       - name: Validate persisted quiz events and per-attempt metadata
         run: PYTHONPATH=openedx_unit_reset python -m pytest -q -c /dev/null --confcutdir=openedx_unit_reset/tests openedx_unit_reset/tests/analytics
+
+      - name: Check split builds, Harbor digests and Kubernetes dry run
+        run: python scripts/tests/test_fpt_release.py
 
       - name: Validate FPT UI source and fixtures
         run: bash scripts/fpt-ui-validate-static.sh

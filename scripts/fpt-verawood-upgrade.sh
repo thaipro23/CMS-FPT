@@ -18,7 +18,7 @@ fi
 [[ "${FPT_UI_ALLOW_UNTESTED_BASELINE:-0}" == 0 && "${FPT_UI_SKIP_LEARNING_GUARD:-0}" == 0 ]] || fail "Bypassing upgrade checks is not supported"
 git -C "$repo" merge-base --is-ancestor af61671aa41e3f4365be9b1121433ed32a9a4c04 HEAD || fail "Missing Verawood security fixes or incomplete history"
 git -C "$repo" diff --quiet HEAD -- || fail "Commit local changes before building"
-[[ "$(git -C "$FPT_LEARNING_REPO" rev-parse 'HEAD^{tree}')" == "1657d0ce962fff5931170518d98af4d7337858a1" ]] || fail "Wrong Learning version"
+[[ "$(git -C "$FPT_LEARNING_REPO" rev-parse 'HEAD^{tree}')" == "bdf635d0209cefec26979568db419063eb78fe2c" ]] || fail "Wrong Learning version"
 git -C "$FPT_LEARNING_REPO" diff --quiet HEAD -- || fail "Learning source has local changes"
 python - <<'PY'
 from importlib.metadata import version
@@ -52,4 +52,4 @@ tutor config save --set OPENEDX_COMMON_VERSION=release/verawood.2 \
   --set EDX_PLATFORM_REPOSITORY=https://github.com/openedx/openedx-platform.git \
   --set MFE_COMMON_VERSION=release/verawood.2
 bash "$repo/scripts/fpt-ui-setup.sh"
-printf '%s\n' 'UAT configuration rendered. Build both images next. No deployment or migration performed.'
+printf '%s\n' 'Build configuration rendered. Build both images next. No deployment or migration performed.'

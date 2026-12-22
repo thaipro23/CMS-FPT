@@ -27,6 +27,12 @@ LEARNING_REPO="${FPT_LEARNING_REPO:-/opt/openedx/frontend-app-learning}"
 LEARNING_BRANCH="${FPT_LEARNING_BRANCH:-upgrade/verawood-fpt-20261221}"
 SKIP_LEARNING_GUARD="${FPT_UI_SKIP_LEARNING_GUARD:-0}"
 
+case "$(git -C "$REPO_ROOT" branch --show-current)" in
+  build/*)
+    LEARNING_BRANCH="$(git -C "$REPO_ROOT" branch --show-current)"
+    [ "$ALLOW_UNTESTED_BASELINE" = 0 ] && [ "$SKIP_LEARNING_GUARD" = 0 ] || fail "Release checks cannot be skipped"
+    ;;
+esac
 log "Repository: $REPO_ROOT"
 log "Tutor root: $TUTOR_ROOT"
 log "Tutor plugin root: $PLUGIN_ROOT"
@@ -163,7 +169,7 @@ if [ "$SKIP_LEARNING_GUARD" != "1" ]; then
   LEARNING_REPO_REAL="$(readlink -f "$LEARNING_REPO")"
   LEARNING_CURRENT_BRANCH="$(git -C "$LEARNING_REPO" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
   [ "$LEARNING_CURRENT_BRANCH" = "$LEARNING_BRANCH" ] || fail "Learning repo must be on '$LEARNING_BRANCH', found '${LEARNING_CURRENT_BRANCH:-unknown}'"
-  [ "$(git -C "$LEARNING_REPO" rev-parse 'HEAD^{tree}')" = "1657d0ce962fff5931170518d98af4d7337858a1" ] || fail "Use the reviewed Verawood Learning tree with Unit Reset (30e007e830)"
+  [ "$(git -C "$LEARNING_REPO" rev-parse 'HEAD^{tree}')" = "bdf635d0209cefec26979568db419063eb78fe2c" ] || fail "Use the reviewed Verawood Learning tree with Unit Reset (852875f4a4)"
   if ! git -C "$LEARNING_REPO" diff --quiet || ! git -C "$LEARNING_REPO" diff --cached --quiet; then
     fail "Learning repo has tracked local modifications. Commit/stash them before rebuilding the shared MFE image."
   fi

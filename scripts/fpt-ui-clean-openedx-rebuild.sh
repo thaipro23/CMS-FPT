@@ -13,6 +13,9 @@ docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable"
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 [ -n "$REPO_ROOT" ] || fail "Run inside the CMS-FPT repository"
 
+case "$(git branch --show-current)" in
+  build/*) fail "Destructive cleanup is disabled for release builds. Use python scripts/fpt-release.py build." ;;
+esac
 RESTART=0
 if [ "${1:-}" = "--restart" ]; then
   RESTART=1
@@ -235,7 +238,9 @@ grep -R -Fq "selected-paragon-theme-variant" "$MFE_VERIFY_DIR/authn" || fail "Co
 grep -R -Fq "Tiếp tục hành trình học tập" "$MFE_VERIFY_DIR/learner-dashboard" || fail "Compiled Learner Dashboard is missing the FPT learner banner"
 grep -R -Fq "fpt-polytechnic-logo-white.png" "$MFE_VERIFY_DIR/learner-dashboard" || fail "Compiled Learner Dashboard is missing the white FPT footer logo"
 grep -R -Fq "AI_MFE_REQUEST_RESIZE" "$MFE_VERIFY_DIR/learning" || fail "Compiled Learning is missing Unit Reset resize marker"
-grep -R -Fq "AI_QUIZ_ACTIVE_SESSION_READY_RELOAD" "$MFE_VERIFY_DIR/learning" || fail "Compiled Learning is missing Unit Reset active-session reload marker"
+for marker in 'unit_reset_nonce' 'AI_QUIZ_TIMEOUT_API_SUBMIT_DONE' '/api/unit-reset/v1/quiz-session/reset'; do
+  grep -R -Fq --include='*.js' "$marker" "$MFE_VERIFY_DIR/learning" || fail "Compiled Learning missing $marker"
+done
 
 cleanup_mfe_verify
 trap - EXIT

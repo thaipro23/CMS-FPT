@@ -1,12 +1,16 @@
 # CMS-FPT — snapshot nguồn
 
+## Hai nhánh build · 22/12/2026
+
+Tách `build/server-test` và `build/production` từ `df871ae28` với Learning `852875f4a4` và Dash-CMS `5913ff3db3`. Đã thay kiểm tra reload cũ bằng hợp đồng timer hiện tại, render Tutor 22 cho cả hai profile trên fixture Git, chạy kiểm thử tĩnh, log Quiz và mô phỏng xuất bản, dry-run. Chưa build Docker Open edX tại chỗ, chưa push Harbor, chưa đổi cluster. [Hướng dẫn](BUILD_TARGETS.md).
+
 ## Learning và Unit Reset · 21/12/2026
 
-Đã ghép Unit Reset 0.4.20, Learning `30e007e830`, ghi log theo lượt và giữ header, footer, chủ đề, điều hướng. Quiz mới cho làm lại từ lúc bắt đầu cộng số phút chờ. Final Test và Quiz cũ chưa bật giữ mốc hết giờ. [Kịch bản kiểm tra](VERAWOOD_FPT.md#learning-và-làm-lại-quiz).
+Đã ghép Unit Reset 0.4.20, Learning `852875f4a4`, ghi log theo lượt và giữ header, footer, chủ đề, điều hướng. Quiz mới cho làm lại từ lúc bắt đầu cộng số phút chờ. Final Test và Quiz cũ chưa bật giữ mốc hết giờ. [Kịch bản kiểm tra](VERAWOOD_FPT.md#learning-và-làm-lại-quiz).
 
 ## Open edX Verawood · 21/12/2026
 
-Nhánh `upgrade/verawood-fpt-20261221` từ `320efc7ae18dec68ec50f754bd04935e81d7fc58` chuyển core sang `af61671aa41e3f4365be9b1121433ed32a9a4c04`. Dùng Learning `30e007e8308300c89ec5d368e6c3bbafc33f3626`, Tutor 22.0.5, MFE 22.1.2, Indigo 22.1.0. Unit Reset 0.4.20 giữ xử lý tranh chấp khóa khởi tạo trên PostgreSQL. Đã kiểm thử độc lập và render cấu hình. Chưa build image hoặc nâng cụm. [Các bước UAT, giới hạn và khôi phục](VERAWOOD_FPT.md).
+Nhánh `upgrade/verawood-fpt-20261221` từ `320efc7ae18dec68ec50f754bd04935e81d7fc58` chuyển core sang `af61671aa41e3f4365be9b1121433ed32a9a4c04`. Dùng Learning `852875f4a43b783be71c6d3ed7777becfd6b92d4`, Tutor 22.0.5, MFE 22.1.2, Indigo 22.1.0. Unit Reset 0.4.20 giữ xử lý tranh chấp khóa khởi tạo trên PostgreSQL. Đã kiểm thử độc lập và render cấu hình. Chưa build image hoặc nâng cụm. [Các bước UAT, giới hạn và khôi phục](VERAWOOD_FPT.md).
 
 ## Mốc cũ
 

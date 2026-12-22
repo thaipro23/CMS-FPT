@@ -9,13 +9,13 @@ Trạng thái hiện tại là nhánh thử nghiệm. Chưa có bằng chứng v
 | CMS-FPT | Tích hợp từ `fpt-indigo-ui` tại `320efc7ae18dec68ec50f754bd04935e81d7fc58`, mốc cũ Ulmo.4 |
 | Open edX | [release/verawood tại af61671aa4](https://github.com/openedx/openedx-platform/commit/af61671aa41e3f4365be9b1121433ed32a9a4c04) gồm các bản vá công bố [15–16/12](https://discuss.openedx.org/t/open-edx-developer-week-in-review-dec-10-16-2026/20446) |
 | Tutor / MFE / Indigo | 22.0.5 / 22.1.2 / 22.1.0, common và Authn dùng release/verawood.2 |
-| Learning | [30e007e830](https://github.com/thaipro23/frontend-app-learning/commit/30e007e8308300c89ec5d368e6c3bbafc33f3626) từ openedx/frontend-app-learning `43cccb0559e973d52bb9d820b7acf687c64c97cc` với giao diện Verawood và Unit Reset theo từng lượt |
+| Learning | [852875f4a4](https://github.com/thaipro23/frontend-app-learning/commit/852875f4a43b783be71c6d3ed7777becfd6b92d4) từ openedx/frontend-app-learning `43cccb0559e973d52bb9d820b7acf687c64c97cc` với giao diện Verawood và Unit Reset theo từng lượt |
 | Unit Reset | 0.4.20, giữ thao tác trên lượt đã chọn, thêm tối đa một lần lấy lại khóa trên PostgreSQL khi giao dịch ngoài cùng gặp xung đột trước khi reset. Không thêm migration riêng |
 | Connector | 0.1.19, giữ chế độ quan sát ItemBank và chuyển tiếp cờ phát sự kiện khi reset đệ quy |
 
 ## Learning và làm lại Quiz
 
-Dùng cùng nhánh `upgrade/verawood-fpt-20261221` ở CMS-FPT, frontend-app-learning và [CMS-AI](https://github.com/thaipro23/CMS-AI/tree/upgrade/verawood-fpt-20261221). Cài plugin Unit Reset từ CMS-FPT. Hai script chuẩn bị Tutor kiểm tra cây Learning `1657d0ce962fff5931170518d98af4d7337858a1`. Khi triển khai UAT, cập nhật LMS, Studio và worker Open edX trước, tiếp theo MFE, cuối cùng backend, worker và giao diện Dash-CMS. Không cần migration riêng cho chức năng này. Quy trình nâng core Open edX vẫn cần bước nâng dữ liệu bên dưới.
+Dùng cùng nhánh `build/server-test` hoặc `build/production` ở CMS-FPT, frontend-app-learning và [CMS-AI](https://github.com/thaipro23/CMS-AI/tree/build/production). Cài plugin Unit Reset từ CMS-FPT. Hai script chuẩn bị Tutor kiểm tra cây Learning `bdf635d0209cefec26979568db419063eb78fe2c`. Khi triển khai UAT, cập nhật LMS, Studio và worker Open edX trước, tiếp theo MFE, cuối cùng backend, worker và giao diện Dash-CMS. Không cần migration riêng cho chức năng này. Quy trình nâng core Open edX vẫn cần bước nâng dữ liệu bên dưới.
 
 | Khu vực | Đối chiếu và kiểm tra trên UAT |
 |---|---|
@@ -42,33 +42,9 @@ kubectl -n openedx get deployment -o 'custom-columns=NAME:.metadata.name,IMAGES:
 kubectl -n openedx get pods -o 'custom-columns=NAME:.metadata.name,DIGEST:.status.containerStatuses[*].imageID'
 ```
 
-## Build thử trên môi trường tách biệt
+## Build theo môi trường
 
-Dùng máy build có Docker Buildx, Python 3.12, Node.js và Git. Tạo thư mục mới. Chuẩn bị riêng cấu hình UAT đã kiểm tra hostname, dữ liệu, MinIO, HAProxy, SSO, HMAC, plugin và registry. Chỉ dùng bản sao cấu hình dành cho môi trường thử. Không sao chép tệp bí mật vào Git. Bỏ mount cũ trong bản sao và dùng tag image mới dành riêng cho UAT.
-
-```bash
-set -e
-export BUILD="$HOME/fpt-verawood-uat"
-mkdir -p "$BUILD"
-cd "$BUILD"
-git clone -b upgrade/verawood-fpt-20261221 https://github.com/thaipro23/CMS-FPT.git edx-platform
-git clone -b upgrade/verawood-fpt-20261221 https://github.com/thaipro23/frontend-app-learning.git frontend-app-learning
-python3.12 -m venv "$BUILD/venv"
-source "$BUILD/venv/bin/activate"
-python -m pip install 'tutor[full]==22.0.5' 'tutor-mfe==22.1.2' 'tutor-indigo==22.1.0'
-export TUTOR_ROOT="$BUILD/tutor-build"
-export TUTOR_PLUGINS_ROOT="$BUILD/plugins"
-export FPT_LEARNING_REPO="$BUILD/frontend-app-learning"
-mkdir -p "$TUTOR_ROOT" "$TUTOR_PLUGINS_ROOT"
-install -m 600 "${FPT_UAT_CONFIG:?Specify an isolated UAT config.yml}" "$TUTOR_ROOT/config.yml"
-cd "$BUILD/edx-platform"
-python scripts/repo_index.py check
-bash scripts/fpt-ui-validate-static.sh
-bash scripts/fpt-verawood-upgrade.sh
-bash scripts/fpt-ui-build.sh
-```
-
-Script chuẩn bị chỉ tạo cấu hình và xác nhận mount mã nguồn. Tên thư mục phải đúng để Tutor nhận ra cả hai build context. Không dùng overlay Ulmo, không dùng tùy chọn khởi động lại Tutor local cho Kubernetes. Đẩy hai image đã kiểm tra lên registry UAT theo quy trình của cụm, ghi lại digest và rà soát các manifest đã render.
+Thực hiện theo [hướng dẫn server test và máy cá nhân](BUILD_TARGETS.md). Giữ config vận hành độc lập. Không dùng lệnh restart Tutor local trên cụm Kubernetes.
 
 ## Nâng cấp Kubernetes sau khi có bản sao lưu và cửa sổ bảo trì
 

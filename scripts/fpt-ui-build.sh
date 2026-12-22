@@ -21,6 +21,7 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 
 RESTART=0
 if [ "${1:-}" = "--restart" ]; then
+  case "$(git branch --show-current)" in build/*) fail "Release builds cannot restart Tutor." ;; esac
   RESTART=1
 elif [ -n "${1:-}" ]; then
   fail "Unknown argument: $1 (supported: --restart)"
@@ -117,7 +118,7 @@ rollback_on_error() {
 trap rollback_on_error ERR
 
 log "Building Open edX image with builder '$OPENEDX_BUILDER' (BuildKit cache enabled)"
-BUILDX_BUILDER="$OPENEDX_BUILDER" tutor images build openedx
+BUILDX_BUILDER="$OPENEDX_BUILDER" tutor images build --no-registry-cache openedx
 
 log "Verifying FPT assets/templates + Unit Reset backend in $OPENEDX_IMAGE"
 docker run --rm --entrypoint bash -e UNIT_RESET_EXPECTED_VERSION="$UNIT_RESET_EXPECTED_VERSION" "$OPENEDX_IMAGE" -lc '
@@ -167,10 +168,10 @@ ls -lh "$base"
 
 if [ -n "$MFE_BUILDER" ]; then
   log "Building MFE image with builder '$MFE_BUILDER' (no --no-cache)"
-  BUILDX_BUILDER="$MFE_BUILDER" tutor images build mfe
+  BUILDX_BUILDER="$MFE_BUILDER" tutor images build --no-registry-cache mfe
 else
   log "Building MFE image with Docker default builder (no --no-cache)"
-  BUILDX_BUILDER=default tutor images build mfe
+  BUILDX_BUILDER=default tutor images build --no-registry-cache mfe
 fi
 
 log "Verifying compiled Authn/Learner Dashboard/Learning artifacts in $MFE_IMAGE"
@@ -194,7 +195,9 @@ grep -R -Fq "fpt-polytechnic-logo-white.png" "$TMP_DIR/authn" || fail "Compiled 
 grep -R -Fq -- "--fpt-auth-visual-surface" "$TMP_DIR/authn" || fail "Compiled Authn bundle does not contain the V13 solid-navy visual surface"
 grep -R -Fq "Tiếp tục hành trình học tập" "$TMP_DIR/learner-dashboard" || fail "Compiled Learner Dashboard bundle does not contain FPT learner banner"
 grep -R -Fq "AI_MFE_REQUEST_RESIZE" "$TMP_DIR/learning" || fail "Compiled Learning bundle does not contain the custom Unit Reset frontend marker"
-grep -R -Fq "AI_QUIZ_ACTIVE_SESSION_READY_RELOAD" "$TMP_DIR/learning" || fail "Compiled Learning bundle is missing the Unit Reset active-session reload contract"
+for marker in 'unit_reset_nonce' 'AI_QUIZ_TIMEOUT_API_SUBMIT_DONE' '/api/unit-reset/v1/quiz-session/reset'; do
+  grep -R -Fq --include='*.js' "$marker" "$TMP_DIR/learning" || fail "Compiled Learning missing $marker"
+done
 
 cleanup_artifacts
 trap - EXIT
