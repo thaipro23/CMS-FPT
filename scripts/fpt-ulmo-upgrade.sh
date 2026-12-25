@@ -24,8 +24,10 @@ if [ "${VIRTUAL_ENV:-}" = "" ]; then
   fail "No Python virtualenv is active. Activate ~/tutor-venv/bin/activate first."
 fi
 
-TUTOR_ROOT="$(tutor config printroot)"
 # Never modify an existing Verawood or production runtime by accident.
+[ -n "${TUTOR_ROOT:-}" ] && [ -n "${TUTOR_PLUGINS_ROOT:-}" ] || fail "Set explicit isolated Tutor roots"
+[ "$(realpath "$(tutor config printroot)")" = "$(realpath "$TUTOR_ROOT")" ] || fail "Unexpected Tutor config root"
+[ "$(realpath "$(tutor plugins printroot)")" = "$(realpath "$TUTOR_PLUGINS_ROOT")" ] || fail "Unexpected Tutor plugin root"
 [ "${FPT_ULMO_BUILD_ONLY:-}" = "1" ] || fail "Set FPT_ULMO_BUILD_ONLY=1 in an isolated build environment"
 [ -n "${TUTOR_ROOT:-}" ] && [ -n "${TUTOR_PLUGINS_ROOT:-}" ] || fail "Set isolated Tutor roots"
 if [ -e "$TUTOR_ROOT/env/version" ] && ! grep -q '^21\.' "$TUTOR_ROOT/env/version"; then

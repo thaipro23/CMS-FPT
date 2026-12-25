@@ -165,7 +165,7 @@ if [ "$SKIP_LEARNING_GUARD" != "1" ]; then
   if ! git -C "$LEARNING_REPO" diff --quiet || ! git -C "$LEARNING_REPO" diff --cached --quiet; then
     fail "Learning repo has tracked local modifications. Commit/stash them before rebuilding the shared MFE image."
   fi
-  [ "$(git -C "$LEARNING_REPO" rev-parse 'HEAD^{tree}')" = "1e0a856e6fa20d7f5d71644daede40fb91864a92" ] || fail "Learning candidate tree does not match the reviewed Ulmo source"
+  [ "$(git -C "$LEARNING_REPO" rev-parse 'HEAD^{tree}')" = "f8ec583b9b3dd372d37faf02581439bf2ac31e07" ] || fail "Learning candidate tree does not match the reviewed Ulmo source"
   python "$REPO_ROOT/scripts/fpt_learning_runtime_guard.py" \
     "$LEARNING_REPO/package-lock.json" \
     || fail "Learning runtime compatibility guard failed"
