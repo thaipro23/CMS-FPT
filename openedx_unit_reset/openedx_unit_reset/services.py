@@ -711,7 +711,8 @@ def _iso(dt):
 
 def _initial_retake_deadline(config, started_at):
     metadata = config.metadata_json or {}
-    if metadata.get('assessment_type', 'quiz') == 'quiz' and metadata.get('retake_cooldown_base') == 'started_at':
+    if (metadata.get('assessment_type', 'quiz') in ('quiz', 'final_test')
+            and metadata.get('retake_cooldown_base') == 'started_at'):
         return started_at + timedelta(seconds=config.cooldown_seconds)
     return None
 

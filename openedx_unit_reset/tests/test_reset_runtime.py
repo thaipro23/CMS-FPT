@@ -275,9 +275,31 @@ class ResetRuntimeTests(unittest.TestCase):
         self.assertNotIn('__QUIZ_PARENT_ORIGINS__', script)
         self.assertIn('session_id: event.data.session_id', script)
 
-    def test_final_test_ignores_early_practice_flag(self):
+    def test_final_test_zero_wait_allows_immediate_reset(self):
         data = self.start_practice_quiz(cooldown=0, metadata={
             'assessment_type': 'final_test', 'retake_cooldown_base': 'started_at',
+        })
+        self.assertTrue(data['can_reset'])
+        self.assertEqual(data['reset_wait_seconds'], 0)
+
+    def test_final_test_early_reset_restarts_wait(self):
+        start = timezone.now()
+        args = (self.request, str(COURSE), str(self.unit))
+        with patch.object(timezone, 'now', return_value=start):
+            first = self.start_practice_quiz(metadata={
+                'assessment_type': 'final_test', 'retake_cooldown_base': 'started_at',
+            })
+        with patch.object(timezone, 'now', return_value=start + timedelta(seconds=179)):
+            with self.assertRaises(services.ResetCooldownError):
+                services.reset_quiz_session_for_current_user(*args, expected_session_id=first['id'])
+        with patch.object(timezone, 'now', return_value=start + timedelta(seconds=180)):
+            second = services.reset_quiz_session_for_current_user(*args, expected_session_id=first['id'])
+            self.assertEqual(second['attempt_no'], 2)
+            self.assertEqual(second['reset_wait_seconds'], 180)
+
+    def test_old_final_keeps_expiry(self):
+        data = self.start_practice_quiz(cooldown=0, metadata={
+            'assessment_type': 'final_test', 'retake_cooldown_base': 'expires_at',
         })
         self.assertFalse(data['can_reset'])
         self.assertEqual(data['reset_wait_seconds'], 900)
