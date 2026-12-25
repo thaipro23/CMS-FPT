@@ -25,11 +25,12 @@ if [ "${VIRTUAL_ENV:-}" = "" ]; then
 fi
 
 # Never modify an existing Verawood or production runtime by accident.
-[ -n "${TUTOR_ROOT:-}" ] && [ -n "${TUTOR_PLUGINS_ROOT:-}" ] || fail "Set explicit isolated Tutor roots"
+if [ -z "${TUTOR_ROOT:-}" ] || [ -z "${TUTOR_PLUGINS_ROOT:-}" ]; then
+  fail "Set explicit isolated Tutor roots"
+fi
 [ "$(realpath "$(tutor config printroot)")" = "$(realpath "$TUTOR_ROOT")" ] || fail "Unexpected Tutor config root"
 [ "$(realpath "$(tutor plugins printroot)")" = "$(realpath "$TUTOR_PLUGINS_ROOT")" ] || fail "Unexpected Tutor plugin root"
 [ "${FPT_ULMO_BUILD_ONLY:-}" = "1" ] || fail "Set FPT_ULMO_BUILD_ONLY=1 in an isolated build environment"
-[ -n "${TUTOR_ROOT:-}" ] && [ -n "${TUTOR_PLUGINS_ROOT:-}" ] || fail "Set isolated Tutor roots"
 if [ -e "$TUTOR_ROOT/env/version" ] && ! grep -q '^21\.' "$TUTOR_ROOT/env/version"; then
   fail "Existing Tutor runtime is not Ulmo; do not downgrade it"
 fi

@@ -26,6 +26,9 @@ EXPECTED_ULMO_SECURITY_COMMIT="084e5fed241883b30fd457690cb47601931435c2"
 LEARNING_REPO="${FPT_LEARNING_REPO:-/opt/openedx/frontend-app-learning}"
 LEARNING_BRANCH="${FPT_LEARNING_BRANCH:-upgrade/ulmo5-fpt-20261225}"
 SKIP_LEARNING_GUARD="${FPT_UI_SKIP_LEARNING_GUARD:-0}"
+if [ "$ALLOW_UNTESTED_BASELINE" != 0 ] || [ "$SKIP_LEARNING_GUARD" != 0 ]; then
+  fail "Compatibility and Learning source guards must remain enabled for this candidate"
+fi
 
 log "Repository: $REPO_ROOT"
 log "Tutor root: $TUTOR_ROOT"
@@ -165,7 +168,7 @@ if [ "$SKIP_LEARNING_GUARD" != "1" ]; then
   if ! git -C "$LEARNING_REPO" diff --quiet || ! git -C "$LEARNING_REPO" diff --cached --quiet; then
     fail "Learning repo has tracked local modifications. Commit/stash them before rebuilding the shared MFE image."
   fi
-  [ "$(git -C "$LEARNING_REPO" rev-parse 'HEAD^{tree}')" = "f8ec583b9b3dd372d37faf02581439bf2ac31e07" ] || fail "Learning candidate tree does not match the reviewed Ulmo source"
+  [ "$(git -C "$LEARNING_REPO" rev-parse 'HEAD^{tree}')" = "5bc395b602d90b78dbb64c6089a49ddadaf84b74" ] || fail "Learning candidate tree does not match the reviewed Ulmo source"
   python "$REPO_ROOT/scripts/fpt_learning_runtime_guard.py" \
     "$LEARNING_REPO/package-lock.json" \
     || fail "Learning runtime compatibility guard failed"

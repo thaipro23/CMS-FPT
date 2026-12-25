@@ -14,6 +14,8 @@ on:
       - 'scripts/fpt-ui-*.py'
       - 'scripts/fpt-haproxy-ingress-setup.sh'
       - 'scripts/fpt-ulmo-upgrade.sh'
+      - 'scripts/fpt-verify-mfe-assets.py'
+      - 'scripts/test_fpt_verify_mfe_assets.py'
       - '.github/workflows/fpt-ui-static.yml'
 
 permissions:
@@ -70,6 +72,9 @@ jobs:
 
       - name: Validate FPT UI source and fixtures
         run: bash scripts/fpt-ui-validate-static.sh
+
+      - name: Validate MFE entrypoint guard
+        run: python -m unittest discover -s scripts -p 'test_fpt_verify_mfe_assets.py' -v
 
       - name: Validate responsive slider polish
         run: bash scripts/fpt-ui-validate-polish.sh
