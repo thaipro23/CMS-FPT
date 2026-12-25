@@ -1,5 +1,7 @@
 # CMS-FPT — bản đồ mã nguồn
 
+[Tăng tốc Studio cho Quiz và bộ đề lớn](docs/FPT_CMS_QUIZ_PERFORMANCE.md) · [Xác minh](openedx_connector_plugin/openedx_ai_connector/release_batch.py) · [Nhập ảnh và OLX](openedx_connector_plugin/openedx_ai_connector/media_publish.py) · [Tạo Quiz](openedx_connector_plugin/openedx_ai_connector/studio.py)
+
 [Hai nhánh build](docs/BUILD_TARGETS.md) · [Build và publish](scripts/fpt-release.py) · [Kiểm tra digest và cập nhật Kubernetes](scripts/fpt-k8s-images.py) · [Kiểm thử](scripts/tests/test_fpt_release.py)
 
 [Learning và làm lại Quiz](docs/VERAWOOD_FPT.md#learning-và-làm-lại-quiz) · [timer](openedx_unit_reset/openedx_unit_reset/services.py) · [iframe và API](openedx_unit_reset/openedx_unit_reset/views.py) · [log](openedx_unit_reset/openedx_unit_reset/analytics.py) · [Studio](openedx_connector_plugin/openedx_ai_connector/studio.py)

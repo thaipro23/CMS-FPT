@@ -6,6 +6,7 @@ Nguồn kiểm tra: `c68efc2fcbae18eb1f7266a0fdcfee263d693496`, ngày 15/10/2026
 
 | Tác vụ | Nguồn cần đọc |
 |---|---|
+| Tăng tốc Studio cho Quiz và bộ đề lớn | [Kiểm tra và triển khai](FPT_CMS_QUIZ_PERFORMANCE.md) |
 | Build local trên server test hoặc máy cá nhân, Harbor, K8s | [BUILD_TARGETS](BUILD_TARGETS.md) |
 | Learning, nút làm lại, tự nộp và log Quiz | [Kiểm thử Unit Reset](VERAWOOD_FPT.md#learning-và-làm-lại-quiz) |
 | Nâng cấp Ulmo lên Verawood, build và triển khai Kubernetes | [VERAWOOD_FPT](VERAWOOD_FPT.md) |

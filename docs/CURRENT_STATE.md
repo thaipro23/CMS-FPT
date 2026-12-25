@@ -1,5 +1,9 @@
 # CMS-FPT — snapshot nguồn
 
+## Tăng tốc Studio cho Quiz và bộ đề lớn · 25/12/2026 ICT
+
+Connector 0.1.20 xác minh theo nhóm, đọc mục lục rút gọn và gom thao tác ghi trên ItemBank. Chưa triển khai lên cụm. [Kiểm tra và hoàn tác](FPT_CMS_QUIZ_PERFORMANCE.md).
+
 ## Hai nhánh build · 22/12/2026
 
 Tách `build/server-test` và `build/production` từ `df871ae28` với Learning `852875f4a4` và Dash-CMS `5913ff3db3`. Đã thay kiểm tra reload cũ bằng hợp đồng timer hiện tại, render Tutor 22 cho cả hai profile trên fixture Git, chạy kiểm thử tĩnh, log Quiz và mô phỏng xuất bản, dry-run. Chưa build Docker Open edX tại chỗ, chưa push Harbor, chưa đổi cluster. [Hướng dẫn](BUILD_TARGETS.md).

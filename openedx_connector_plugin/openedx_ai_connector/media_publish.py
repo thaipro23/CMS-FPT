@@ -264,8 +264,8 @@ def _import_problem_olx_with_media(
             normalized_key = actual_library_key
             locator = studio._library_locator(normalized_key)
     except Exception:
-        # Library existence/permission is checked again by create/get block paths.
-        pass
+        if metadata.get('release_create_only') is True:
+            raise
 
     user = studio._request_publish_user(request)
     user_id = getattr(user, 'id', None)
@@ -291,6 +291,9 @@ def _import_problem_olx_with_media(
             (LibraryBlockAlreadyExists and isinstance(exc, LibraryBlockAlreadyExists))
             or exc.__class__.__name__ in {'LibraryBlockAlreadyExists', 'IntegrityError'}
         ):
+            if metadata.get('release_create_only') is True:
+                # Do not modify OLX or assets if the preflight lost a race.
+                raise RuntimeError('Release component already exists. Verify before retrying.') from exc
             usage_key = studio._usage_locator(usage_key_str)
         else:
             raise
@@ -383,13 +386,18 @@ def import_problem_to_library(request, library_key: str):
     metadata = {**metadata, 'library_key': library_key, 'tag_names': tag_names}
 
     try:
-        library = studio._ensure_content_library_v2(
-            request=request,
-            course_id=course_id,
-            display_name=metadata.get('library_display_name') or metadata.get('chapter_title') or library_key,
-            library_key=library_key,
-            metadata=metadata,
-        )
+        # Dash already ensured the library for the whole release. The
+        # media importer still resolves it before creating a new component.
+        if metadata.get('release_create_only') is True:
+            library = {'library_key': library_key}
+        else:
+            library = studio._ensure_content_library_v2(
+                request=request,
+                course_id=course_id,
+                display_name=metadata.get('library_display_name') or metadata.get('chapter_title') or library_key,
+                library_key=library_key,
+                metadata=metadata,
+            )
         result = _import_problem_olx_with_media(
             request=request,
             course_id=course_id,

@@ -22,6 +22,8 @@ import re
 import socket
 import time
 import uuid
+from collections import Counter
+from contextlib import nullcontext
 import traceback
 from importlib import metadata as importlib_metadata
 from datetime import datetime, timezone
@@ -49,6 +51,7 @@ from .auth import (
     _validate_download_url,
 )
 from .runtime import _load_openedx_modules
+from .release_batch import batch_supported, verify_batch
 
 
 logger = logging.getLogger(__name__)
@@ -58,7 +61,7 @@ def _connector_package_version() -> str:
     try:
         return importlib_metadata.version('openedx-ai-connector')
     except Exception:
-        return '0.1.8-source'
+        return '0.1.9-source'
 
 
 class LibraryOrganizationMissingError(RuntimeError):
@@ -918,6 +921,7 @@ def _read_studio_blocks(request, course_id: str) -> tuple[list[dict], dict]:
     if course is None:
         raise ValueError(f'Course not found: {course_id}')
 
+    outline_only = request.GET.get('quiz_outline') == '1'
     blocks: list[dict] = []
     visited: set[str] = set()
     stack: list[tuple[Any, Any | None]] = [(getattr(course, 'location', None), None)]
@@ -931,11 +935,22 @@ def _read_studio_blocks(request, course_id: str) -> tuple[list[dict], dict]:
         if not bid or bid in visited:
             continue
         visited.add(bid)
-        blocks.append(_block_to_payload(request, block, parent))
+        if outline_only:
+            kind = _block_type(block)
+            if kind in ('course', 'chapter', 'sequential'):
+                blocks.append({'block_id': bid, 'type': kind, 'display_name': _display_name(block),
+                               'parent_block_id': _parent_id(parent)})
+            if kind != 'course':
+                # Only top-level chapters (or direct sequential fallbacks)
+                # participate in quiz mapping. Never fetch unit assets here.
+                continue
+        else:
+            blocks.append(_block_to_payload(request, block, parent))
         for child in reversed(_children_locations(block)):
             stack.append((child, getattr(block, 'location', None)))
 
-    blocks.extend(_collect_static_assets_best_effort(request, course_key))
+    if not outline_only:
+        blocks.extend(_collect_static_assets_best_effort(request, course_key))
     summary = {
         'course_id': course_id,
         'blocks': len(blocks),
@@ -1641,7 +1656,7 @@ def _expected_library_component_refs(slot: dict) -> list[str]:
     ]
     if not refs:
         raise ValueError(f'Slot {slot.get("slot_no")} không có Open edX Library component nào.')
-    duplicate_refs = sorted({ref for ref in refs if refs.count(ref) > 1})
+    duplicate_refs = sorted(ref for ref, count in Counter(refs).items() if count > 1)
     if duplicate_refs:
         raise ValueError(
             f'Slot {slot.get("slot_no")} chứa cùng một Library component nhiều lần; từ chối tăng trọng số câu: {duplicate_refs[:3]}'
@@ -1734,15 +1749,14 @@ def _rollback_native_itembank_nodes(delete_item: Any, store: Any, user: Any, cre
     return [_native_delete_item(delete_item, store, location, user) for location in reversed(created_locations)]
 
 
-def _find_existing_upstream_child(store: Any, bank: Any, upstream_ref: str) -> Any | None:
-    expected = _clean_usage_key(upstream_ref)
-    for child_key in _children_locations(bank):
-        child = _get_item_best_effort(store, child_key)
-        if child is None:
-            continue
-        if _clean_usage_key(_field_value(child, 'upstream')) == expected:
-            return child
-    return None
+def _bank_bulk_operations(store, bank):
+    # Match Studio's native operation scope. Never share a mutable cache
+    # between requests. Exiting the context flushes even on exceptions.
+    bulk = getattr(store, 'bulk_operations', None)
+    course_key = getattr(getattr(bank, 'location', None), 'course_key', None)
+    if callable(bulk) and course_key is not None and _env_bool('AI_CONNECTOR_QUIZ_BULK', default=True):
+        return bulk(course_key)
+    return nullcontext()
 
 
 def _native_create_or_reuse_itembank(
@@ -1927,8 +1941,8 @@ def _native_add_library_problem_to_itembank(
     user: Any,
     bank: Any,
     upstream_ref: str,
+    existing: Any | None,
 ) -> tuple[Any, bool, list[dict]]:
-    existing = _find_existing_upstream_child(store, bank, upstream_ref)
     publish_request = _request_as_publish_user(request, user)
     if existing is not None:
         notices = sync_library_content(existing, publish_request, store)
@@ -1955,7 +1969,8 @@ def _native_add_library_problem_to_itembank(
             display_name=None,
             boilerplate=None,
         )
-        child = _get_item_best_effort(store, getattr(child, 'location', child)) or child
+        if not hasattr(child, 'location'):
+            child = _get_item_best_effort(store, child) or child
         child.upstream = upstream_ref
         notices = sync_library_content(child, publish_request, store)
         _require_clean_static_file_notices(notices, upstream_ref)
@@ -2009,7 +2024,7 @@ def _cleanup_legacy_ai_randomized_blocks(delete_item: Any, store: Any, user: Any
     return results
 
 
-def _verify_native_itembank_block(store: Any, block: Any, slot: dict) -> dict:
+def _verify_native_itembank_block(store: Any, block: Any, slot: dict, *, existing_by_ref=None) -> dict:
     expected_upstreams = _expected_library_component_refs(slot)
     expected_set = set(expected_upstreams)
     library_key = _clean_usage_key(slot.get('library_key'))
@@ -2044,11 +2059,13 @@ def _verify_native_itembank_block(store: Any, block: Any, slot: dict) -> dict:
         course_local_children.append(usage_key)
         if upstream:
             child_upstreams.append(upstream)
+            if existing_by_ref is not None:
+                existing_by_ref[upstream] = child_key
         if category != 'problem' or parent_key != bank_key or not upstream or upstream_version is None or not has_problem_data:
             invalid_children.append(detail)
 
     actual_set = set(child_upstreams)
-    duplicate_upstreams = sorted({item for item in child_upstreams if child_upstreams.count(item) > 1})
+    duplicate_upstreams = sorted(key for key, count in Counter(child_upstreams).items() if count > 1)
     missing_upstreams = sorted(expected_set - actual_set)
     unexpected_upstreams = sorted(actual_set - expected_set)
     bank_type_ok = (_block_type(block) or '').lower() == 'itembank'
@@ -2159,7 +2176,7 @@ def insert_problem_banks(request, course_id: str):
             if pick_count < 1:
                 raise ValueError(f'Slot {slot.get("slot_no")} có pick_count không hợp lệ.')
             all_refs.extend(_expected_library_component_refs(slot))
-        duplicate_refs = sorted({ref for ref in all_refs if all_refs.count(ref) > 1})
+        duplicate_refs = sorted(ref for ref, count in Counter(all_refs).items() if count > 1)
         if duplicate_refs:
             raise ValueError(f'Cùng một Library component xuất hiện ở nhiều slot; connector từ chối tạo đề trùng: {duplicate_refs[:5]}')
 
@@ -2184,18 +2201,15 @@ def insert_problem_banks(request, course_id: str):
             # Existing AI-managed bank may be resumed only when every existing
             # child belongs to the current plan. Never silently remove teacher
             # content or stale children.
-            existing_verification = _verify_native_itembank_block(store, bank, {
-                **slot,
-                'openedx_problem_ids': [
-                    _clean_usage_key(_field_value(_get_item_best_effort(store, key), 'upstream'))
-                    for key in _children_locations(bank)
-                    if _get_item_best_effort(store, key) is not None and _field_value(_get_item_best_effort(store, key), 'upstream')
-                ] or expected_refs,
-            })
+            existing_by_ref = {}
+            with _bank_bulk_operations(store, bank):
+                existing_verification = _verify_native_itembank_block(
+                    store, bank, slot, existing_by_ref=existing_by_ref,
+                )
             current_upstreams = set(existing_verification.get('child_upstreams') or [])
             unexpected_existing = sorted(current_upstreams - set(expected_refs))
             unlinked_existing = existing_verification.get('invalid_children') or []
-            if unexpected_existing or unlinked_existing:
+            if unexpected_existing or unlinked_existing or existing_verification.get('duplicate_upstreams'):
                 raise RuntimeError(
                     f'Problem Bank Slot {slot.get("slot_no")} đã tồn tại nhưng khác kế hoạch hiện tại. '
                     f'unexpected={unexpected_existing[:3]} invalid_children={len(unlinked_existing)}. '
@@ -2204,24 +2218,39 @@ def insert_problem_banks(request, course_id: str):
 
             # Studio itself adds selected blocks sequentially to avoid a race
             # condition. Do exactly the same here.
-            for upstream_ref in expected_refs:
-                child, child_created, child_diagnostics = _native_add_library_problem_to_itembank(
-                    request,
-                    create_xblock,
-                    sync_library_content,
-                    delete_item,
-                    store,
-                    user,
-                    bank,
-                    upstream_ref,
-                )
-                diagnostics.extend(child_diagnostics)
-                if child_created:
-                    created_locations.append(getattr(child, 'location', child))
-                    total_children += 1
+            # Bound the number of staged writes and memory on large Finals.
+            # Do not run concurrent create_child calls on the same parent.
+            for offset in range(0, len(expected_refs), 5):
+                with _bank_bulk_operations(store, bank):
+                    for upstream_ref in expected_refs[offset:offset + 5]:
+                        existing = None
+                        if upstream_ref in existing_by_ref:
+                            existing = _get_item_best_effort(store, existing_by_ref[upstream_ref])
+                            if (existing is None or _clean_usage_key(_field_value(existing, 'upstream')) != upstream_ref
+                                    or _clean_usage_key(_field_value(existing, 'parent')) != _clean_usage_key(bank.location)):
+                                raise RuntimeError('Nội dung nhóm câu đã thay đổi khi đang đồng bộ.')
+                        child, child_created, child_diagnostics = _native_add_library_problem_to_itembank(
+                            request,
+                            create_xblock,
+                            sync_library_content,
+                            delete_item,
+                            store,
+                            user,
+                            bank,
+                            upstream_ref,
+                            existing,
+                        )
+                        diagnostics.extend(child_diagnostics)
+                        if child_created:
+                            created_locations.append(getattr(child, 'location', child))
+                            total_children += 1
 
-            bank = _get_item_best_effort(store, getattr(bank, 'location', bank)) or bank
-            verification = _verify_native_itembank_block(store, bank, slot)
+            # Verify persisted children in a fresh context after all writes.
+            with _bank_bulk_operations(store, bank):
+                bank = _get_item_best_effort(store, getattr(bank, 'location', bank))
+                if bank is None:
+                    raise RuntimeError('Không đọc lại được nhóm câu sau khi đồng bộ.')
+                verification = _verify_native_itembank_block(store, bank, slot)
             if not verification.get('selection_verified'):
                 raise RuntimeError(
                     f'Native Problem Bank Slot {slot.get("slot_no")} chưa verify được. '
@@ -2793,7 +2822,7 @@ def _library_locator_from_usage_key(usage_key):
     return None
 
 
-def _verify_library_ui_tags(tagging_api, usage_key, taxonomy) -> dict:
+def _verify_library_ui_tags(tagging_api, usage_key, taxonomy, *, include_context=True) -> dict:
     object_id = _safe_str(usage_key)
     direct = []
     context = {}
@@ -2804,7 +2833,7 @@ def _verify_library_ui_tags(tagging_api, usage_key, taxonomy) -> dict:
         pass
     try:
         context_key = _library_locator_from_usage_key(usage_key)
-        if context_key is not None:
+        if context_key is not None and (include_context or not direct):
             all_tags, taxonomies = tagging_api.get_all_object_tags(context_key)
             object_tags = all_tags.get(object_id, {})
             context = {
@@ -2877,7 +2906,9 @@ def _apply_openedx_component_tags(usage_key, course_id: str, metadata: dict, tag
         else:
             errors.append({'mode': 'direct_valid_objecttag_rows', 'detail': direct_result.get('detail')})
 
-        verification = _verify_library_ui_tags(tagging_api, usage_key, taxonomy)
+        verification = _verify_library_ui_tags(
+            tagging_api, usage_key, taxonomy, include_context=metadata.get('release_create_only') is not True,
+        )
         verified = verification.get('direct_valid_object_tags') or []
         status = 'applied' if verification.get('direct_valid_object_tag_count', 0) > 0 else 'failed_non_fatal'
 
@@ -3329,7 +3360,8 @@ def _import_problem_olx_v2(request, course_id: str, library_key: str, display_na
             normalized_key = actual_library_key
             locator = _library_locator(normalized_key)
     except Exception:
-        pass
+        if metadata.get('release_create_only') is True:
+            raise
     user = _request_publish_user(request)
     user_id = getattr(user, 'id', None)
     question_id = str(metadata.get('question_id') or '')
@@ -3345,6 +3377,10 @@ def _import_problem_olx_v2(request, course_id: str, library_key: str, display_na
         created = True
     except Exception as exc:
         if LibraryBlockAlreadyExists and isinstance(exc, LibraryBlockAlreadyExists) or exc.__class__.__name__ in {'LibraryBlockAlreadyExists', 'IntegrityError'}:
+            if metadata.get('release_create_only') is True:
+                # Another writer may have won after the batch read. Never
+                # replace their OLX. The next attempt must verify it again.
+                raise RuntimeError('Release component already exists. Verify before retrying.') from exc
             usage_key = _usage_locator(usage_key_str)
             created = False
         else:
@@ -3576,6 +3612,14 @@ def verify_library_problem(request, library_key: str):
     metadata = payload.get('metadata') or {}
     normalized_key = _v2_library_key_string(course_id, library_key, metadata.get('library_display_name') or library_key, metadata)
     locator = _library_locator(normalized_key)
+    if 'problem_ids' in payload:
+        try:
+            return _json_response(verify_batch(locator, payload['problem_ids']))
+        except ValueError as exc:
+            return _connector_error(str(exc), status=400, code='invalid_component_batch')
+        except Exception as exc:
+            return _connector_error('Không xác minh được nhóm câu trong Library.', status=502,
+                                    code='verify_batch_failed', detail=_exception_detail(exc, 'verify_batch'))
     data = {
         'ok': True,
         'status': 'verified_best_effort',
@@ -4106,6 +4150,9 @@ def ensure_chapter_library(request, course_id: str):
             library_key=library_key,
             metadata=metadata,
         )
+        result['release_verify_batch_v1'] = (
+            _env_bool('AI_CONNECTOR_RELEASE_BATCH_VERIFY', default=True) and batch_supported()
+        )
         return _json_response(result)
     except LibraryOrganizationMissingError as exc:
         return _json_response({
@@ -4142,15 +4189,20 @@ def import_problem_to_library(request, library_key: str):
     metadata = {**metadata, 'library_key': library_key, 'tag_names': tag_names}
 
     try:
-        # Idempotently ensure the library still exists. This also normalizes a
-        # local AI Server key like DBI102-chapter-1-easy into lib:FPT:...
-        library = _ensure_content_library_v2(
-            request=request,
-            course_id=course_id,
-            display_name=metadata.get('library_display_name') or metadata.get('chapter_title') or library_key,
-            library_key=library_key,
-            metadata=metadata,
-        )
+        # A managed release has already ensured this library once. The
+        # importer still resolves the actual Library and requires it to exist.
+        if metadata.get('release_create_only') is True:
+            library = {'library_key': library_key}
+        else:
+            # Idempotently ensure the library still exists. This also normalizes a
+            # local AI Server key like DBI102-chapter-1-easy into lib:FPT:...
+            library = _ensure_content_library_v2(
+                request=request,
+                course_id=course_id,
+                display_name=metadata.get('library_display_name') or metadata.get('chapter_title') or library_key,
+                library_key=library_key,
+                metadata=metadata,
+            )
         result = _import_problem_olx_v2(
             request=request,
             course_id=course_id,
