@@ -4,10 +4,10 @@ set -Eeuo pipefail
 log() { printf '[fpt-ulmo-upgrade] %s\n' "$*"; }
 fail() { printf '[fpt-ulmo-upgrade] ERROR: %s\n' "$*" >&2; exit 1; }
 
-TUTOR_VERSION_TARGET="21.0.9"
-TUTOR_MFE_VERSION_TARGET="21.0.2"
+TUTOR_VERSION_TARGET="21.0.11"
+TUTOR_MFE_VERSION_TARGET="21.0.3"
 TUTOR_INDIGO_VERSION_TARGET="21.2.1"
-OPENEDX_VERSION_TARGET="release/ulmo.4"
+OPENEDX_VERSION_TARGET="release/ulmo.5"
 
 command -v git >/dev/null 2>&1 || fail "git is required"
 command -v python >/dev/null 2>&1 || fail "python is required"
@@ -25,13 +25,19 @@ if [ "${VIRTUAL_ENV:-}" = "" ]; then
 fi
 
 TUTOR_ROOT="$(tutor config printroot)"
+# Never modify an existing Verawood or production runtime by accident.
+[ "${FPT_ULMO_BUILD_ONLY:-}" = "1" ] || fail "Set FPT_ULMO_BUILD_ONLY=1 in an isolated build environment"
+[ -n "${TUTOR_ROOT:-}" ] && [ -n "${TUTOR_PLUGINS_ROOT:-}" ] || fail "Set isolated Tutor roots"
+if [ -e "$TUTOR_ROOT/env/version" ] && ! grep -q '^21\.' "$TUTOR_ROOT/env/version"; then
+  fail "Existing Tutor runtime is not Ulmo; do not downgrade it"
+fi
 CONFIG_FILE="$TUTOR_ROOT/config.yml"
 [ -f "$CONFIG_FILE" ] || fail "Tutor config not found: $CONFIG_FILE"
 
 BACKUP_DIR="$HOME/tutor-backups"
 mkdir -p "$BACKUP_DIR"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-CONFIG_BACKUP="$BACKUP_DIR/config.yml.before-ulmo4-$STAMP"
+CONFIG_BACKUP="$BACKUP_DIR/config.yml.before-ulmo5-$STAMP"
 cp -a "$CONFIG_FILE" "$CONFIG_BACKUP"
 log "Tutor config backup: $CONFIG_BACKUP"
 
@@ -61,7 +67,7 @@ for package, wanted in expected.items():
     print(f'[fpt-ulmo-upgrade] PASS {package}={actual}')
 PY
 
-log "Saving Ulmo.4 release versions into Tutor config"
+log "Saving Ulmo.5 release versions into Tutor config"
 tutor config save \
   --set "OPENEDX_COMMON_VERSION=${OPENEDX_VERSION_TARGET}" \
   --set "EDX_PLATFORM_VERSION=${OPENEDX_VERSION_TARGET}" \
@@ -79,5 +85,5 @@ log "PASS Tutor runtime: $(tutor --version)"
 log "PASS OPENEDX_COMMON_VERSION=$COMMON_VERSION"
 log "PASS EDX_PLATFORM_VERSION=$EDX_VERSION"
 log "PASS MFE_COMMON_VERSION=$MFE_COMMON_VERSION"
-log "Ulmo.4 runtime upgrade complete; no containers/images were changed by this script."
-log "Next: bash scripts/fpt-ui-build.sh --restart"
+log "Ulmo.5 runtime upgrade complete; no containers/images were changed by this script."
+log "Next: build on the isolated environment only; do not use --restart for validation."

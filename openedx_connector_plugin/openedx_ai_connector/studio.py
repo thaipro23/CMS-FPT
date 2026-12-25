@@ -792,7 +792,13 @@ def _try_save_unit_quiz_timer_config(course_id: str, leaf_unit_node_id: str, cre
             lock_after_timeout=timer.get('lock_after_timeout', True),
             native_timed_exam=False,
             actor=getattr(user, 'username', '') or str(getattr(user, 'id', '') or ''),
-            metadata_json={'source': 'ai_connector_create_quiz_node', 'quiz_title': quiz_title, 'metadata': metadata or {}},
+            metadata_json={
+                'source': 'ai_connector_create_quiz_node',
+                'quiz_title': quiz_title,
+                'metadata': metadata,
+                'assessment_type': metadata.get('assessment_type', 'quiz'),
+                'retake_cooldown_base': timer.get('retake_cooldown_base', 'expires_at'),
+            },
         )
         return {'enabled': True, 'status': 'saved', **(result or {})}
     except Exception as exc:
