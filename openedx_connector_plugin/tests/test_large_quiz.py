@@ -1,12 +1,12 @@
 """Performance budgets at the actual service and Studio adapter boundaries."""
 import ast
+import json
+import re
+import sys
 from collections import Counter
 from contextlib import contextmanager, nullcontext
 from importlib.util import module_from_spec, spec_from_file_location
-import json
 from pathlib import Path
-import re
-import sys
 from types import SimpleNamespace as NS
 from urllib.parse import unquote
 from uuid import uuid4
@@ -33,7 +33,8 @@ def test_component_batch_uses_exact_ids_and_current_published_version(monkeypatc
         return [NS(key=ids[2], versioning=pending), NS(key=ids[0], versioning=current)]
 
     def components(locator, *, block_types):
-        assert locator == library and block_types == ['problem']
+        assert locator == library
+        assert block_types == ['problem']
         return NS(filter=select)
 
     root = 'openedx.core.djangoapps.content_libraries.api.'
@@ -43,10 +44,12 @@ def test_component_batch_uses_exact_ids_and_current_published_version(monkeypatc
     rows = batch.verify_batch(library, ids)['results']
     assert [row['problem_id'] for row in rows] == ids
     assert [row['status'] for row in rows] == ['verified', 'problem_missing', 'published_with_pending_changes']
-    assert rows[0]['published'] and not rows[0]['has_unpublished_changes']
-    assert rows[1]['problem_exists'] is False and rows[2]['has_unpublished_changes']
+    assert rows[0]['published']
+    assert not rows[0]['has_unpublished_changes']
+    assert rows[1]['problem_exists'] is False
+    assert rows[2]['has_unpublished_changes']
     for invalid in [[], ids * 2, [ids[0].replace('math', 'other')], ['wrong']]:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match='Invalid or duplicate'):
             batch.verify_batch(library, invalid)
 
 
@@ -137,10 +140,12 @@ def test_itembank_reads_scale_linearly_and_every_child_is_verified(existing_coun
     slot = {'library_key': 'lib:FPL:l1', 'openedx_problem_ids': refs, 'pick_count': 10}
     body = {'unit_node_id': 'unit', 'slots': [slot], 'metadata': {'cleanup_legacy_ai_randomized_blocks': False}}
     result = ns['insert_problem_banks'](NS(body=json.dumps(body).encode(), method='POST'), COURSE)
-    assert result['ok'] and result['problem_bank_blocks'][0]['selection_verified']
+    assert result['ok']
+    assert result['problem_bank_blocks'][0]['selection_verified']
     assert result['course_local_problem_children_created'] == 100 - existing_count
     assert len(reads) == 200 + 2 * existing_count
-    assert sum(batches) == 100 and max(batches) == 5
+    assert sum(batches) == 100
+    assert max(batches) == 5
 
 
 def test_media_import_resolves_library_and_stops_on_concurrent_create(monkeypatch):
