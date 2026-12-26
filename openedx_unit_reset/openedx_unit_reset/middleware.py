@@ -111,7 +111,7 @@ class UnitQuizSessionSubmitGuardMiddleware:
         if idx < 0:
             return response
 
-        script = '<script id="%s" src="/api/unit-reset/v1/quiz-session/runtime.js" defer></script>' % marker
+        script = '<script id="openedx-unit-reset-quiz-runtime-js" src="/api/unit-reset/v1/quiz-session/runtime.js" defer></script>'
         html = html[:idx] + script + html[idx:]
 
         response.content = html.encode(response.charset or 'utf-8')

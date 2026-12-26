@@ -40,6 +40,7 @@ def _response_definition(block, input_id):
         # <problem>_<response>_<input>. Normalize only this known prefix,
         # preserving author-defined identifiers in the actual definition.
         prefix = re.sub(r'_\d+_\d+$', '', str(input_id))
+        generated_id = re.compile(rf'(?<![\w]){re.escape(prefix)}' r'(_\d+(?:_\d+)?)(?![\w])')
         nodes = [response]
         previous = response.getprevious()
         while previous is not None and not str(previous.tag).endswith('response'):
@@ -50,8 +51,7 @@ def _response_definition(block, input_id):
             normalized = copy.deepcopy(node)
             for child in normalized.iter():
                 for attr, value in list(child.attrib.items()):
-                    child.set(attr, re.sub(r'(?<![\w])' + re.escape(prefix) + r'(_\d+(?:_\d+)?)(?![\w])',
-                                           r'capa\1', value))
+                    child.set(attr, generated_id.sub(r'capa\1', value))
             parts.append(etree.tostring(normalized, encoding='unicode', with_tail=False))
         return ''.join(parts)
     return None

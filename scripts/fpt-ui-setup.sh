@@ -13,7 +13,9 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 [ -n "$REPO_ROOT" ] || fail "Run this script from inside the CMS-FPT repository"
 REPO_ROOT_REAL="$(readlink -f "$REPO_ROOT")"
 [ "${FPT_ULMO_BUILD_ONLY:-}" = 1 ] || fail "Set FPT_ULMO_BUILD_ONLY=1 for isolated builds"
-[ -n "${TUTOR_ROOT:-}" ] && [ -n "${TUTOR_PLUGINS_ROOT:-}" ] || fail "Set explicit isolated Tutor roots"
+if [ -z "${TUTOR_ROOT:-}" ] || [ -z "${TUTOR_PLUGINS_ROOT:-}" ]; then
+  fail "Set explicit isolated Tutor roots"
+fi
 [ "$(realpath "$(tutor config printroot)")" = "$(realpath "$TUTOR_ROOT")" ] || fail "Unexpected Tutor config root"
 [ "$(realpath "$(tutor plugins printroot)")" = "$(realpath "$TUTOR_PLUGINS_ROOT")" ] || fail "Unexpected Tutor plugin root"
 if [ -e "$TUTOR_ROOT/env/version" ] && ! grep -q '^21\.' "$TUTOR_ROOT/env/version"; then

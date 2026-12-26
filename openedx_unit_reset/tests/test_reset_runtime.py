@@ -33,6 +33,31 @@ from openedx_unit_reset.models import UnitResetGradeReconciliation, UnitResetCon
 COURSE = CourseKey.from_string('course-v1:FPL+TEST+FA26')
 
 
+class TimerDocumentTests(unittest.TestCase):
+    def test_inject_runtime_once_for_complete_authenticated_pages(self):
+        from django.http import HttpResponse
+        from openedx_unit_reset.middleware import UnitQuizSessionSubmitGuardMiddleware
+
+        request = SimpleNamespace(method="GET", path="/courses/test/", user=SimpleNamespace(is_authenticated=True))
+        response = HttpResponse("<html><body>Đề thi</body></html>")
+        middleware = UnitQuizSessionSubmitGuardMiddleware(lambda _: response)
+        middleware(request)
+        first = response.content
+        self.assertIn(b'openedx-unit-reset-quiz-runtime-js', first)
+        self.assertIn(b'/api/unit-reset/v1/quiz-session/runtime.js" defer></script></body>', first)
+        self.assertEqual(middleware(request).content, first)
+
+        for method, authenticated, page in (
+            ("GET", True, "<div>fragment</div>"),
+            ("GET", False, "<body>anonymous</body>"),
+            ("POST", True, "<body>submitted</body>"),
+        ):
+            request.method = method
+            request.user.is_authenticated = authenticated
+            response = HttpResponse(page)
+            self.assertEqual(middleware(request).content, page.encode())
+
+
 class UsageField(models.CharField):
     def get_prep_value(self, value):
         return str(value) if value is not None else None

@@ -28,7 +28,7 @@ jobs:
         run: git fetch --depth=1 origin ${{ github.base_ref }}
 
       - name: Install Required System Packages
-        run: sudo apt-get update && sudo apt-get install libxmlsec1-dev
+        run: sudo apt-get update && sudo apt-get install -y libxmlsec1-dev default-libmysqlclient-dev pkg-config
 
       - name: Setup Python
         uses: actions/setup-python@v6
@@ -60,7 +60,8 @@ jobs:
         env:
           PIP_SRC: ${{ runner.temp }}
         run: |
-          make test-requirements
+          PIP_NO_BINARY=mysqlclient PIP_NO_CACHE_DIR=1 make test-requirements
+          python -c "import MySQLdb"
 
       - name: Install npm
         env:
