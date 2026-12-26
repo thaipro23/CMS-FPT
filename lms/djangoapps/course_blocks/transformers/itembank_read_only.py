@@ -21,6 +21,7 @@ class StoredSelectionResolution:
 
     @property
     def requires_write(self):
+        """Whether normal selection processing would modify persisted state."""
         return bool(self.invalid or self.overlimit or self.missing_count)
 
 
@@ -32,10 +33,12 @@ class ItemBankSelectionObservation:
 
     @property
     def requires_write(self):
+        """Whether any observed selection requires repair."""
         return bool(self.issues)
 
     @property
     def status(self):
+        """Summarize observed selection readiness."""
         if not self.issues:
             return "ready"
         if any(issue.get("reason") == "selection_missing" for issue in self.issues):
@@ -43,6 +46,7 @@ class ItemBankSelectionObservation:
         return "selection_stale"
 
     def record(self, usage_key, *, reason, missing_count=0, invalid=None, overlimit=None):
+        """Append a normalized selection issue."""
         self.issues.append({
             "usage_key": str(usage_key),
             "reason": reason,
@@ -56,11 +60,13 @@ _READ_ONLY_OBSERVATION = ContextVar("itembank_read_only_observation", default=No
 
 
 def current_itembank_read_only_observation():
+    """Return the observation active in the current request context."""
     return _READ_ONLY_OBSERVATION.get()
 
 
 @contextmanager
 def observe_itembank_selections_read_only():
+    """Collect selection issues without allowing learner-state writes."""
     observation = ItemBankSelectionObservation()
     token = _READ_ONLY_OBSERVATION.set(observation)
     try:

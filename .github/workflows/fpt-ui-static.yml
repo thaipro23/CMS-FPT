@@ -68,7 +68,7 @@ jobs:
       - name: Install standalone Unit Reset test dependencies
         run: |
           python -m pip install --disable-pip-version-check \
-            'Django>=4.2,<5' 'celery>=5.3,<6' 'edx-opaque-keys>=2.13,<4'
+            'Django>=4.2,<5' 'celery>=5.3,<6' 'edx-opaque-keys>=2.13,<4' pytest lxml
 
       - name: Validate FPT UI source and fixtures
         run: bash scripts/fpt-ui-validate-static.sh
