@@ -46,7 +46,7 @@ jobs:
       - name: Install system Packages
         run: |
           sudo apt-get update
-          sudo apt-get install libxmlsec1-dev pkg-config
+          sudo apt-get install -y libxmlsec1-dev pkg-config default-libmysqlclient-dev
 
       - name: Setup Node
         uses: actions/setup-node@v5
@@ -92,7 +92,8 @@ jobs:
 
       - name: Install Full Python Deps for Collection
         run: |
-          pip install -r requirements/edx/base.txt -e .
+          PIP_NO_BINARY=mysqlclient PIP_NO_CACHE_DIR=1 pip install -r requirements/edx/base.txt -e .
+          python -c "import MySQLdb"
 
       - name: Check Assets Collection
         env:

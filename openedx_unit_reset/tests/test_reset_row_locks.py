@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from test_reset_runtime import SavedModule, COURSE
+from .test_reset_runtime import SavedModule, COURSE
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.db import close_old_connections, connection, models, connections
@@ -48,7 +48,7 @@ class ResetRowLockTests(unittest.TestCase):
                 editor.delete_model(model)
 
     def setUp(self):
-        self.user = get_user_model().objects.create(username='rowlock-'+uuid4().hex, is_staff=True)
+        self.user = get_user_model().objects.create(username='rowlock-' + uuid4().hex, is_staff=True)
         self.unit = COURSE.make_usage_key('vertical', 'quiz')
         self.problem = COURSE.make_usage_key('problem', 'question')
         SavedModule.objects.create(student=self.user, course_id=str(COURSE), module_state_key=self.problem, grade=10, max_grade=10)
@@ -87,7 +87,7 @@ class ResetRowLockTests(unittest.TestCase):
         else:
             self.second_started.set()
         SavedTotal.objects.filter(user=self.user).update(value=total)
-        return SimpleNamespace(percent=total/10, letter_grade='Pass' if total else 'Fail')
+        return SimpleNamespace(percent=total / 10, letter_grade='Pass' if total else 'Fail')
 
     def task(self, row):
         task = tasks.reconcile_unit_reset_grade
@@ -133,8 +133,10 @@ class ResetRowLockTests(unittest.TestCase):
                   self.problem: SimpleNamespace(category='problem', has_children=False, children=[])}
         finished = threading.Event()
         request = SimpleNamespace(user=self.user, META={})
+
         def reset_api(course, user, target, **kwargs):
             SavedModule.objects.get(student=user, module_state_key=target).delete()
+
         def reset():
             services.reset_unit_for_current_user(request, str(COURSE), str(self.unit))
             finished.set()
@@ -160,19 +162,22 @@ class ResetRowLockTests(unittest.TestCase):
         self.force_repeatable_read = True
         config = UnitQuizTimerConfig.objects.create(course_id=str(COURSE), unit_usage_key=str(self.unit), cooldown_seconds=300)
         UnitQuizSession.objects.create(user=self.user, config=config, course_id=str(COURSE), unit_usage_key=str(self.unit),
-                                       status='RESET_READY', started_at=timezone.now()-timedelta(hours=1),
-                                       expires_at=timezone.now()-timedelta(minutes=30), reset_available_at=timezone.now()-timedelta(minutes=20))
+                                       status='RESET_READY', started_at=timezone.now() - timedelta(hours=1),
+                                       expires_at=timezone.now() - timedelta(minutes=30), reset_available_at=timezone.now() - timedelta(minutes=20))
         blocks = {self.unit: SimpleNamespace(category='vertical', has_children=True, children=[self.problem]),
                   self.problem: SimpleNamespace(category='problem', has_children=False, children=[])}
         rejected = threading.Event()
         request = SimpleNamespace(user=self.user, META={})
+
         def reset_api(course, user, target, **kwargs):
             SavedModule.objects.get(student=user, module_state_key=target).delete()
+
         def completion(**kwargs):
             if threading.current_thread().name == 'first-reset':
                 self.started.set()
                 if not self.release.wait(10):
                     raise RuntimeError('Reset timeout')
+
         def second_reset():
             try:
                 services.reset_quiz_session_for_current_user(request, str(COURSE), str(self.unit))

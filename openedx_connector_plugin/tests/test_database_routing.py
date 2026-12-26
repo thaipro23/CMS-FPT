@@ -92,6 +92,7 @@ class DatabaseRoutingTests(unittest.TestCase):
                     self.router.db_for_write(str)
                 await asyncio.sleep(0)
                 return self.router.db_for_read(str)
+
         async def run():
             return await asyncio.gather(request('replica_a', True), request('replica_b', False))
         self.assertEqual(asyncio.run(run()), ['replica_a', 'replica_b'])
@@ -119,8 +120,10 @@ class DjangoReplicaIntegrationTests(unittest.TestCase):
         cls.db = database
         cls.connections = connections
         cls.addClassCleanup(connections.close_all)
+
         class Grade(models.Model):
             score = models.IntegerField()
+
             class Meta:
                 app_label = 'connector_test'
         cls.Grade = Grade
@@ -225,6 +228,7 @@ class DjangoReplicaIntegrationTests(unittest.TestCase):
                 get_course_blocks_completion_summary=summary)),
         }
         exec(compile(ast.Module(body=[function], type_ignores=[]), 'progress_collector', 'exec'), namespace)
+
         @self.db.replica_reads
         def report():
             progress = namespace['_completion_api_progress_snapshot']('course', [SimpleNamespace(id=1)])
@@ -242,6 +246,7 @@ class DjangoReplicaIntegrationTests(unittest.TestCase):
 
     def test_missing_alias_fails_before_report_body_runs(self):
         from django.test import override_settings
+
         @self.db.replica_reads
         def report():
             self.fail('Report must not run without replica configuration')
@@ -251,6 +256,7 @@ class DjangoReplicaIntegrationTests(unittest.TestCase):
 
     def test_missing_router_fails_before_report_body_runs(self):
         from django.test import override_settings
+
         @self.db.replica_reads
         def report():
             self.fail('Report must not run without scoped routing')

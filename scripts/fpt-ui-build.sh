@@ -21,7 +21,7 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 
 RESTART=0
 if [ "${1:-}" = "--restart" ]; then
-  RESTART=1
+  fail "Ulmo candidate is build-only; deploy to isolated UAT with a separate reviewed rollout"
 elif [ -n "${1:-}" ]; then
   fail "Unknown argument: $1 (supported: --restart)"
 fi
@@ -154,6 +154,9 @@ import importlib
 import importlib.metadata as metadata
 import os
 expected = os.environ["UNIT_RESET_EXPECTED_VERSION"]
+connector = metadata.version("openedx-ai-connector")
+if connector != "0.1.21":
+    raise SystemExit(f"openedx-ai-connector version mismatch: expected 0.1.21, got {connector}")
 actual = metadata.version("openedx-unit-reset")
 if actual != expected:
     raise SystemExit(f"openedx-unit-reset version mismatch: expected {expected}, got {actual}")
@@ -185,6 +188,7 @@ trap cleanup_artifacts EXIT
 docker cp "$CID:/openedx/dist/authn" "$TMP_DIR/authn" >/dev/null
 docker cp "$CID:/openedx/dist/learner-dashboard" "$TMP_DIR/learner-dashboard" >/dev/null
 docker cp "$CID:/openedx/dist/learning" "$TMP_DIR/learning" >/dev/null
+docker cp "$CID:/openedx/dist/authoring" "$TMP_DIR/authoring" >/dev/null
 
 grep -R -Fq "FPT Polytechnic" "$TMP_DIR/authn" || fail "Compiled Authn bundle does not contain FPT Polytechnic branding"
 grep -R -Fq "fpt-auth-wedge" "$TMP_DIR/authn" || fail "Compiled Authn bundle does not contain the approved wedge CSS"
@@ -194,7 +198,9 @@ grep -R -Fq "fpt-polytechnic-logo-white.png" "$TMP_DIR/authn" || fail "Compiled 
 grep -R -Fq -- "--fpt-auth-visual-surface" "$TMP_DIR/authn" || fail "Compiled Authn bundle does not contain the V13 solid-navy visual surface"
 grep -R -Fq "Tiếp tục hành trình học tập" "$TMP_DIR/learner-dashboard" || fail "Compiled Learner Dashboard bundle does not contain FPT learner banner"
 grep -R -Fq "AI_MFE_REQUEST_RESIZE" "$TMP_DIR/learning" || fail "Compiled Learning bundle does not contain the custom Unit Reset frontend marker"
-grep -R -Fq "AI_QUIZ_ACTIVE_SESSION_READY_RELOAD" "$TMP_DIR/learning" || fail "Compiled Learning bundle is missing the Unit Reset active-session reload contract"
+grep -R -Fq "unit_reset_nonce" "$TMP_DIR/learning" || fail "Compiled Learning bundle is missing the confirmed-attempt nonce contract"
+grep -R -Fq "quiz-session:" "$TMP_DIR/learning" || fail "Compiled Learning bundle is missing the session identity contract"
+python "$REPO_ROOT/scripts/fpt-verify-mfe-assets.py" "$TMP_DIR" authn learner-dashboard learning authoring
 
 cleanup_artifacts
 trap - EXIT

@@ -40,6 +40,10 @@ exclude+='|^lms/djangoapps/monitoring/scripts$'
 exclude+='|^scripts/?.*$'
 
 
+# Packaging roots are not import packages: their nested src packages own the names.
+# Adding __init__.py here shadows the installed plugin when running from repo root.
+exclude+='|^(openedx_connector_plugin|openedx_fpt_auth|openedx_fpt_presence|openedx_fpt_report_proxy|openedx_unit_reset|tutor-plugins)$'
+
 ## Counters for directories.
 no_python=0
 excluded=0

@@ -28,6 +28,7 @@ def course_index(blocks, roots, *, course_error=None):
     }
     functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
     exec(compile(ast.Module(body=functions, type_ignores=[]), str(SOURCE), 'exec'), namespace)
+
     def get_course(key):
         if course_error:
             raise course_error

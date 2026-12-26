@@ -111,8 +111,8 @@ class QuizDurationUpdateTests(unittest.TestCase):
         message = f'{timestamp}.POST.{PATH}.{hashlib.sha256(body).hexdigest()}.{nonce}'
         signature = hmac.new(settings.AI_CONNECTOR_HMAC_SECRET.encode(), message.encode(), hashlib.sha256).hexdigest()
         return RequestFactory().post(PATH, body, content_type='application/json',
-            HTTP_X_AI_CONNECTOR_TIMESTAMP=timestamp, HTTP_X_AI_CONNECTOR_NONCE=nonce,
-            HTTP_X_AI_CONNECTOR_SIGNATURE=signature)
+                                     HTTP_X_AI_CONNECTOR_TIMESTAMP=timestamp, HTTP_X_AI_CONNECTOR_NONCE=nonce,
+                                     HTTP_X_AI_CONNECTOR_SIGNATURE=signature)
 
     def test_hmac_update_and_replay_protection(self):
         request = self.signed_request({'course_id': COURSE, 'unit_usage_key': UNIT,

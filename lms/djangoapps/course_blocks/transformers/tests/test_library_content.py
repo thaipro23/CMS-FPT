@@ -181,7 +181,11 @@ class ContentLibraryTransformerTestCase(CourseStructureTestCase):
     @mock.patch('lms.djangoapps.course_blocks.transformers.library_content.StudentModule.save_state')
     def test_read_only_report_does_not_initialize_missing_selection(self, save_state):
         """Reporting may observe missing ItemBank state but must never create it."""
+        # Prewarm structural cache outside the read-only report, as a published
+        # course would be. Do not initialize a learner's randomized selection.
+        bs_api.update_course_in_cache(self.course.id)
         clear_course_from_cache(self.course.id)
+        get_course_blocks(self.user, self.course.location, transformers=BlockStructureTransformers())
 
         with observe_itembank_selections_read_only() as observation:
             block_structure = get_course_blocks(

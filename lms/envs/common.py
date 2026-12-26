@@ -98,6 +98,20 @@ DISPLAY_HISTOGRAMS_TO_STAFF = False  # For large courses this slows down coursew
 
 REROUTE_ACTIVATION_EMAIL = False  # nonempty string = address for all activation emails
 
+# .. toggle_name: settings.ENABLE_OAUTH2_PROVIDER_MANAGEMENT_UI
+# .. toggle_implementation: DjangoSetting
+# .. toggle_default: False
+# .. toggle_description: Mount django-oauth-toolkit's self-service application- and
+#   token-management views (applications/, applications/register/, authorized_tokens/, etc.)
+#   under /_o/. These are disabled by default because they are gated by login only, which
+#   lets any authenticated user register an OAuth2 application (GHSA-877g-9m6g-mqrf). When
+#   enabled, the views are mounted but restricted to staff users. Operators should normally
+#   manage applications through Django admin or /api-admin/ and leave this off.
+# .. toggle_use_cases: open_edx
+# .. toggle_creation_date: 2026-12-11
+# .. toggle_tickets: https://github.com/openedx/openedx-platform/security/advisories/GHSA-877g-9m6g-mqrf
+ENABLE_OAUTH2_PROVIDER_MANAGEMENT_UI = False
+
 # .. toggle_name: settings.ENABLE_DISCUSSION_HOME_PANEL
 # .. toggle_implementation: DjangoSetting
 # .. toggle_default: True
@@ -723,6 +737,25 @@ ENABLE_REQUIRE_THIRD_PARTY_AUTH = False
 # Should be a list of tuples of (block_type, field_name), where block_type can also be "*" for all block types.
 # e.g. COURSE_BLOCKS_API_EXTRA_FIELDS = [  ('course', 'other_course_settings'), ("problem", "weight")  ]
 COURSE_BLOCKS_API_EXTRA_FIELDS = []
+
+# .. setting_name: XBLOCK_NOAUTH_HANDLER_ALLOWLIST
+# .. setting_default: LTI 1.1 outcome handlers and the video transcript handler (see below)
+# .. setting_description: Dotted paths to the XBlock handler methods that may be called through the
+#     unauthenticated ``handler_noauth`` URL. Requests for any other handler on that URL get a 404. Handlers
+#     on this URL always run as an anonymous user, so each one must do its own authentication (for example, an
+#     OAuth signature from an LTI tool) or serve only public data. Paths name the class that defines the method,
+#     e.g. ``'my_package.blocks.MyXBlock.my_callback_handler'``. Paths that cannot be imported are skipped.
+XBLOCK_NOAUTH_HANDLER_ALLOWLIST = [
+    # LTI 1.1 tools posting grades back; these verify the OAuth1 body signature.
+    'xmodule.lti_block._BuiltInLTIBlock.grade_handler',
+    'xmodule.lti_2_util.LTI20BlockMixin.lti_2_0_result_rest_handler',
+    'xblocks_contrib.lti.lti.LTIBlock.grade_handler',
+    'xblocks_contrib.lti.lti_2_util.LTI20BlockMixin.lti_2_0_result_rest_handler',
+    'lti_consumer.lti_xblock.LtiConsumerXBlock.outcome_service_handler',
+    'lti_consumer.lti_xblock.LtiConsumerXBlock.result_service_handler',
+    # Video transcripts, fetched without a session by the mobile apps.
+    'xmodule.video_block.video_handlers.VideoStudentViewHandlers.transcript',
+]
 
 # Used for A/B testing
 DEFAULT_GROUPS = []
