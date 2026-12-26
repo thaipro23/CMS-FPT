@@ -179,8 +179,11 @@ def test_media_import_resolves_library_and_stops_on_concurrent_create(monkeypatc
     question_id = str(uuid4())
     root = 'openedx.core.djangoapps.content_libraries.api.'
     monkeypatch.setitem(sys.modules, root + 'exceptions', NS(LibraryBlockAlreadyExists=LibraryBlockAlreadyExists))
-    monkeypatch.setitem(sys.modules, root + 'blocks', NS(create_library_block=create, set_library_block_olx=forbidden,
-                                                       publish_component_changes=forbidden))
+    monkeypatch.setitem(sys.modules, root + 'blocks', NS(
+        create_library_block=create,
+        set_library_block_olx=forbidden,
+        publish_component_changes=forbidden,
+    ))
     monkeypatch.setitem(sys.modules, root + 'libraries', NS(get_library=lambda key: calls.append(('get', key))))
     studio = NS(_tag_value_from_metadata=lambda *a: [], _v2_library_key_string=lambda *a: library,
                 _library_locator=str, _canonicalize_existing_library_key=lambda obj, key: key,
