@@ -1,5 +1,7 @@
 # CMS-FPT — bản đồ mã nguồn
 
+**26/12/2026 · build/production-ulmo** · [Ulmo.5, Tutor 21 và Learning](docs/ULMO5_FPT_CANDIDATE.md) · [Connector 0.1.21, Quiz và Final](docs/FPT_CMS_QUIZ_PERFORMANCE.md). Nguồn để build riêng, cần kiểm tra image và UAT trước triển khai. Các mốc cũ bên dưới dùng để đối chiếu.
+
 Rà soát tại `c68efc2fcbae18eb1f7266a0fdcfee263d693496` (15/10/2026).
 Catalog chứa cả core; truy vấn mặc định ưu tiên plugin FPT. Chạy `check` trước khi dùng.
 

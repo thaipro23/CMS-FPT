@@ -1,5 +1,7 @@
 # CMS-FPT — tài liệu theo tác vụ
 
+**26/12/2026 · build/production-ulmo** · [Ulmo.5, Tutor 21 và Learning](ULMO5_FPT_CANDIDATE.md) · [Connector 0.1.21, Quiz và Final](FPT_CMS_QUIZ_PERFORMANCE.md). Nguồn để build riêng, cần kiểm tra image và UAT trước triển khai. Các mốc cũ bên dưới dùng để đối chiếu.
+
 Nguồn kiểm tra: `c68efc2fcbae18eb1f7266a0fdcfee263d693496`, ngày 15/10/2026.
 Đọc [CURRENT_STATE](CURRENT_STATE.md), [CODE_INDEX](../CODE_INDEX.md) hoặc
 [REPO_INDEX](REPO_INDEX.md) tùy tác vụ; không nạp toàn bộ tài liệu upstream.

@@ -1,5 +1,7 @@
 # CMS-FPT — snapshot nguồn
 
+**26/12/2026 · build/production-ulmo** · [Ulmo.5, Tutor 21 và Learning](ULMO5_FPT_CANDIDATE.md) · [Connector 0.1.21, Quiz và Final](FPT_CMS_QUIZ_PERFORMANCE.md). Nguồn để build riêng, cần kiểm tra image và UAT trước triển khai. Các mốc cũ bên dưới dùng để đối chiếu.
+
 Đọc trực tiếp Git ngày **15/10/2026 (UTC)** trên `fpt-indigo-ui`, commit
 [`c68efc2fcbae18eb1f7266a0fdcfee263d693496`](https://github.com/thaipro23/CMS-FPT/commit/c68efc2fcbae18eb1f7266a0fdcfee263d693496).
 Source snapshot, không tự cập nhật theo catalog và không xác nhận deployed image.

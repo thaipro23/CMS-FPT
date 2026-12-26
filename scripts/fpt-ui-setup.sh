@@ -12,7 +12,13 @@ command -v python >/dev/null 2>&1 || fail "python is required"
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 [ -n "$REPO_ROOT" ] || fail "Run this script from inside the CMS-FPT repository"
 REPO_ROOT_REAL="$(readlink -f "$REPO_ROOT")"
-TUTOR_ROOT="$(tutor config printroot)"
+[ "${FPT_ULMO_BUILD_ONLY:-}" = 1 ] || fail "Set FPT_ULMO_BUILD_ONLY=1 for isolated builds"
+[ -n "${TUTOR_ROOT:-}" ] && [ -n "${TUTOR_PLUGINS_ROOT:-}" ] || fail "Set explicit isolated Tutor roots"
+[ "$(realpath "$(tutor config printroot)")" = "$(realpath "$TUTOR_ROOT")" ] || fail "Unexpected Tutor config root"
+[ "$(realpath "$(tutor plugins printroot)")" = "$(realpath "$TUTOR_PLUGINS_ROOT")" ] || fail "Unexpected Tutor plugin root"
+if [ -e "$TUTOR_ROOT/env/version" ] && ! grep -q '^21\.' "$TUTOR_ROOT/env/version"; then
+  fail "Existing Tutor runtime is not Ulmo"
+fi
 PLUGIN_ROOT="$(tutor plugins printroot)"
 ASSET_DIR="$REPO_ROOT/fpt_indigo_ui/assets"
 LEGACY_ASSET_DIR="$REPO_ROOT/tutor-plugins/fpt-assets"
@@ -24,7 +30,7 @@ EXPECTED_TUTOR_MFE_VERSION="21.0.3"
 EXPECTED_TUTOR_INDIGO_VERSION="21.2.1"
 EXPECTED_ULMO_SECURITY_COMMIT="084e5fed241883b30fd457690cb47601931435c2"
 LEARNING_REPO="${FPT_LEARNING_REPO:-/opt/openedx/frontend-app-learning}"
-LEARNING_BRANCH="${FPT_LEARNING_BRANCH:-upgrade/ulmo5-fpt-20261225}"
+LEARNING_BRANCH="${FPT_LEARNING_BRANCH:-build/production-ulmo}"
 SKIP_LEARNING_GUARD="${FPT_UI_SKIP_LEARNING_GUARD:-0}"
 if [ "$ALLOW_UNTESTED_BASELINE" != 0 ] || [ "$SKIP_LEARNING_GUARD" != 0 ]; then
   fail "Compatibility and Learning source guards must remain enabled for this candidate"
@@ -168,7 +174,7 @@ if [ "$SKIP_LEARNING_GUARD" != "1" ]; then
   if ! git -C "$LEARNING_REPO" diff --quiet || ! git -C "$LEARNING_REPO" diff --cached --quiet; then
     fail "Learning repo has tracked local modifications. Commit/stash them before rebuilding the shared MFE image."
   fi
-  [ "$(git -C "$LEARNING_REPO" rev-parse 'HEAD^{tree}')" = "efe521e32a8c2a2aea768c1afd4d38fe74275067" ] || fail "Learning candidate tree does not match the reviewed Ulmo source"
+  [ "$(git -C "$LEARNING_REPO" rev-parse 'HEAD^{tree}')" = "c8d804c1ec0627c502d3332e168e434d05348233" ] || fail "Learning candidate tree does not match the reviewed Ulmo source"
   python "$REPO_ROOT/scripts/fpt_learning_runtime_guard.py" \
     "$LEARNING_REPO/package-lock.json" \
     || fail "Learning runtime compatibility guard failed"
@@ -209,7 +215,7 @@ if [ "$SKIP_LEARNING_GUARD" != "1" ]; then
 fi
 
 mkdir -p "$PLUGIN_ROOT"
-for plugin in openedx_connector openedx_unit_reset fpt_indigo_ui; do
+for plugin in fpt_auth fpt_external_minio openedx_connector openedx_unit_reset fpt_indigo_ui; do
   src="$REPO_ROOT/tutor-plugins/$plugin.py"
   dst="$PLUGIN_ROOT/$plugin.py"
   [ -f "$src" ] || fail "Missing Tutor plugin source: $src"

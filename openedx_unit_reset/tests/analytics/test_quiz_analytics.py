@@ -10,7 +10,7 @@ if not settings.configured:
     settings.configure(SECRET_KEY='analytics-test', AI_CONNECTOR_HMAC_SECRET='timer-hmac-test', USE_TZ=True,
                        INSTALLED_APPS=['django.contrib.auth', 'django.contrib.contenttypes', 'openedx_unit_reset'],
                        DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}},
-        CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
+                       CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
 django.setup()
 
 import pytest

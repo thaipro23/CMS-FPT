@@ -42,58 +42,7 @@ exclude+='|^scripts/?.*$'
 
 # Packaging roots are not import packages: their nested src packages own the names.
 # Adding __init__.py here shadows the installed plugin when running from repo root.
-exclude+='|^(openedx_connector_plugin|openedx_fpt_auth|openedx_fpt_presence|openedx_fpt_report_proxy|openedx_unit_reset|tutor-plugins)
-no_python=0
-excluded=0
-errored=0
-confirmed=0
-
-
-## Loop through all directories that are under version control.
->&2 echo
->&2 echo "============== begin list of missing files =============="
-for directory in $(git ls-files | xargs dirname | sort | uniq) ; do
-	if ! ls "$directory"/*.py &>/dev/null ; then
-		# No Python in this directory; skip it.
-		no_python=$(( no_python+1 ))
-		continue
-	fi
-	if [[ "$directory" =~ $exclude ]]; then
-		excluded=$(( excluded+1 ))
-		# Directory is specifically excluded; skip it.
-		continue
-	fi
-	if [[ -f "$directory"/__init__.py ]] ; then
-		# Directory contains __init__.py; all good!
-		confirmed=$(( confirmed+1 ))
-		continue
-	fi
-	# Error! Print missing file to STDOUT.
-	errored=$(( errored+1 ))
-	echo "$directory/__init__.py"
-done
->&2 echo "=============== end list of missing files ==============="
-
-
-## Report results (to STDERR)
->&2 echo
->&2 echo "${no_python} directories do not contain Python source code."
->&2 echo "${excluded} directories contain Python source code, but are excluded."
->&2 echo
->&2 echo "${confirmed} Python source directories DO contain an __init__.py file."
->&2 echo "${errored} Python source directories do NOT contain an __init__.py file."
->&2 echo
-
-
-## Succeed or fail.
-if ! [[ errored -eq 0 ]] ; then
-	>&2 echo "Check failed! All directories with Python source code must contain __init__.py (unless excluded)."
-	exit 1
-else
-	>&2 echo "Check passed!"
-	exit 0
-fi
-
+exclude+='|^(openedx_connector_plugin|openedx_fpt_auth|openedx_fpt_presence|openedx_fpt_report_proxy|openedx_unit_reset|tutor-plugins)$'
 
 ## Counters for directories.
 no_python=0

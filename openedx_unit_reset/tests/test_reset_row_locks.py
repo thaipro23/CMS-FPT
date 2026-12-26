@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from test_reset_runtime import SavedModule, COURSE
+from .test_reset_runtime import SavedModule, COURSE
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.db import close_old_connections, connection, models, connections
