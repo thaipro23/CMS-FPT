@@ -1,6 +1,16 @@
 # Studio với bộ đề lớn
 
-Connector 0.1.20 phục vụ Dash-CMS khi tạo Quiz, Final và đưa bộ đề lên Library V2.
+## Khi thêm nhóm câu 1/1 bị timeout · 26/12/2026
+
+Một nhóm có thể chứa 100 ứng viên. Trước đây Studio ghi tuần tự từng đợt 5 câu nhưng giữ kết nối HTTP đến khi hoàn tất cả nhóm. Khi Studio trả `quiz_chunks_v1`, mỗi yêu cầu mới chỉ đồng bộ tối đa 5 câu. Dash gửi kế hoạch đầy đủ và vị trí tiếp theo. Mỗi lần ghi tiếp phải thuộc đúng Unit, Problem Bank và danh sách câu con đã xác nhận. Chỉ đợt đầu dọn dữ liệu cũ. Chỉ xác nhận thành công sau khi kiểm tra toàn bộ ứng viên, Library và số câu rút.
+
+- Mỗi lần ghi dùng một mã ngẫu nhiên. Studio lưu kết quả theo dấu vân tay của yêu cầu trong cache Django hiện có trong 180 giây. Cần cache dùng chung để đọc kết quả giữa các pod. Không có migration.
+- Nếu timeout hoặc lỗi gateway, Dash chỉ hỏi kết quả tối đa 4 lần. Không gửi lại thao tác ghi. Nếu không xác nhận được, giữ bản nháp và chặn tạo trùng. Kiểm tra Lịch sử Quiz cùng Studio, xác nhận đã ngừng ghi trước khi quyết định khôi phục. Bản sửa không tự xử lý các lần thất bại trước đó.
+- Triển khai đồng nhất connector CMS-FPT 0.1.21 trên Studio trước khi cập nhật Dash. Với connector cũ, Dash vẫn gửi cả nhóm. Để tắt cho job mới, đặt `AI_CONNECTOR_QUIZ_CHUNKS=false` trên Studio. Chờ hết job trước khi hạ phiên bản. Tránh trộn các pod khác phiên bản.
+- Trên kho mô phỏng, 100 ứng viên rút 10 câu cần 20 lượt ghi vào 1 bank. Thử 12 Quiz cộng Final với 2.400 liên kết, khi rút 5, 10, 20 câu mỗi bài theo Concept cần lần lượt 510, 480, 624 yêu cầu. Rút 15 câu ngẫu nhiên không chia độ khó cần 480 yêu cầu. Giữ đủ 2.400 liên kết, đọc câu con 4.800 lần khi tạo, 9.600 lần khi chạy lại, không tạo trùng. Số request tăng để hạn chế thời gian mỗi lần chờ. Chưa đo trên máy chủ thật.
+- UAT cần thử dữ liệu có ảnh, mất phản hồi sau ghi, nhiều pod, thời gian mỗi đợt, số câu rút và thời gian chờ hàng đợi. Không dùng lớp đang thi để kiểm thử.
+
+Connector 0.1.21 phục vụ Dash-CMS khi tạo Quiz, Final và đưa bộ đề lên Library V2.
 
 ## Luồng xử lý
 

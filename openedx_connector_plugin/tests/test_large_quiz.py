@@ -1,5 +1,6 @@
 """Performance budgets at the actual service and Studio adapter boundaries."""
 import ast
+import hashlib
 import json
 import re
 import sys
@@ -92,12 +93,12 @@ def test_quiz_outline_skips_2400_problems_and_all_media():
     assert not any('assets' in row or 'content' in row for row in rows)
 
 
-@pytest.mark.parametrize('existing_count', [0, 50, 100])
-def test_itembank_reads_scale_linearly_and_every_child_is_verified(existing_count):
+def bank_fixture(existing_count):
     ns = studio_functions()
     refs = [f'lb:FPL:l1:problem:p{i}' for i in range(100)]
     bank = NS(category='itembank', location=NS(course_key=COURSE), children=[], max_count=10)
-    unit = NS(category='vertical')
+    unit = NS(category='vertical', children=[bank.location])
+    bank.display_name = 'bank'
     children, reads, batches = {}, [], []
 
     @contextmanager
@@ -135,9 +136,19 @@ def test_itembank_reads_scale_linearly_and_every_child_is_verified(existing_coun
               _verify_core_synced_static_assets=lambda *a: {}, _to_jsonable=lambda x: x,
               _native_create_or_reuse_itembank=lambda *a: (bank, False, []),
               _problem_bank_payload=lambda *a, **kw: kw['verification'],
-              _exception_detail=lambda exc, phase: str(exc), _message_from_exception=lambda exc, _: str(exc),
+              _exception_detail=lambda exc, phase: {'message': str(exc)}, _message_from_exception=lambda exc, _: str(exc),
               _connector_error=lambda msg, **kw: pytest.fail(msg))
     slot = {'library_key': 'lib:FPL:l1', 'openedx_problem_ids': refs, 'pick_count': 10}
+    receipts = {}
+    ns.update(cache=NS(get=receipts.get, set=lambda k, v, timeout: receipts.update({k: v})),
+              hashlib=hashlib, _problem_bank_slot_display_name=lambda slot: 'bank',
+              _cleanup_legacy_ai_randomized_blocks=lambda *args: [])
+    return ns, slot, reads, batches, bank
+
+
+@pytest.mark.parametrize('existing_count', [0, 50, 100])
+def test_itembank_reads_scale_linearly_and_every_child_is_verified(existing_count):
+    ns, slot, reads, batches, _ = bank_fixture(existing_count)
     body = {'unit_node_id': 'unit', 'slots': [slot], 'metadata': {'cleanup_legacy_ai_randomized_blocks': False}}
     result = ns['insert_problem_banks'](NS(body=json.dumps(body).encode(), method='POST'), COURSE)
     assert result['ok']
@@ -190,3 +201,36 @@ def test_disable_studio_bulk_scope():
     bank = NS(location=NS(course_key=COURSE))
     with namespace['_bank_bulk_operations'](store, bank):
         pass
+
+
+@pytest.mark.parametrize('existing', [0, 47, 100])
+def test_chunked_writes_use_one_bank_and_verify_only_at_completion(existing):
+    ns, slot, reads, batches, bank = bank_fixture(existing)
+
+    def call(data):
+        request = NS(body=json.dumps(dict(data, unit_node_id='unit')).encode(), method='POST')
+        return ns['insert_problem_banks'](request, COURSE)
+
+    cursor = {}
+    for n in range(5, 101, 5):
+        result = call({'quiz_chunk_slots': [slot], 'quiz_cursor': cursor})
+        assert call({'quiz_receipt': result['receipt']}) == result
+        assert len(bank.children) == max(existing, n)
+        assert sum(batches) == n
+        if n < 100:
+            assert 'problem_bank_blocks' not in result
+            cursor = result['cursor']
+            assert cursor['next_offset'] == n
+    assert result['problem_bank_blocks'][0]['selection_verified']
+    assert len(reads) == 200 + 2 * existing
+
+
+def test_chunk_rejects_bank_changed_between_requests():
+    ns, slot, _, batches, bank = bank_fixture(0)
+    body = {'unit_node_id': 'unit', 'quiz_chunk_slots': [slot]}
+    reply = ns['insert_problem_banks'](NS(body=json.dumps(body).encode(), method='POST'), COURSE)
+    body['quiz_cursor'] = reply['cursor']
+    bank.children.pop()
+    ns['_connector_error'] = lambda msg, **kw: {'ok': False, 'status': kw['status']}
+    assert ns['insert_problem_banks'](NS(body=json.dumps(body).encode(), method='POST'), COURSE)['status'] == 400
+    assert sum(batches) == 5

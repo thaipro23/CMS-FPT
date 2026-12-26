@@ -61,7 +61,7 @@ def _connector_package_version() -> str:
     try:
         return importlib_metadata.version('openedx-ai-connector')
     except Exception:
-        return '0.1.9-source'
+        return '0.1.21-source'
 
 
 class LibraryOrganizationMissingError(RuntimeError):
@@ -1518,6 +1518,7 @@ def create_quiz_node(request, course_id: str):
             'leaf_unit_type': leaf.get('block_type'),
             'manual_publish_required': True,
             'problem_bank_auto_inserted': False,
+            'quiz_chunks_v1': _env_bool('AI_CONNECTOR_QUIZ_CHUNKS', default=True),
             'custom_timer_configured': bool(timer_config_result.get('status') == 'saved'),
             'timer_config_result': timer_config_result,
             'course_quiz_policy_result': course_quiz_policy_result,
@@ -2141,7 +2142,40 @@ def insert_problem_banks(request, course_id: str):
         return HttpResponseBadRequest('Invalid JSON')
 
     unit_node_id = payload.get('unit_node_id') or payload.get('unit_usage_key') or payload.get('leaf_unit_node_id') or ''
-    slots = payload.get('slots') or []
+    # A receipt lookup cannot fall through to the mutating handler. Old
+    # connectors also reject both new request shapes (no legacy slots).
+    if 'quiz_receipt' in payload:
+        digest = payload['quiz_receipt']
+        if not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest):
+            return HttpResponseBadRequest('Invalid receipt')
+        saved = cache.get(f'quiz-write:{digest}')
+        if saved and saved.get('course_id') == course_id and saved.get('unit_node_id') == unit_node_id:
+            return _json_response(saved)
+        return _json_response({'ok': False, 'status': 'pending'})
+    bounded = 'quiz_chunk_slots' in payload
+    slots = payload.get('quiz_chunk_slots' if bounded else 'slots') or []
+    cursor = payload.get('quiz_cursor') or {}
+    start = cursor.get('next_offset', 0) if isinstance(cursor, dict) else None
+    if type(start) is not int or start < 0 or (start and not bounded):
+        return HttpResponseBadRequest('Invalid quiz offset')
+
+    def finish(result):
+        if bounded:
+            digest = hashlib.sha256(request.body).hexdigest()
+            result.update(receipt=digest, course_id=course_id, unit_node_id=_clean_usage_key(unit_node_id))
+            # Never turn a successful Studio write into a failure on a cache outage.
+            try:
+                receipt = dict(result)
+                if 'problem_bank_blocks' in result:
+                    receipt['problem_bank_blocks'] = [
+                        {k: v for k, v in block.items() if k != 'diagnostics'}
+                        for block in result['problem_bank_blocks']
+                    ]
+                cache.set(f'quiz-write:{digest}', receipt, timeout=180)
+            except Exception:
+                logger.warning('Quiz write receipt unavailable', exc_info=True)
+        return _json_response(result)
+
     metadata = payload.get('metadata') or {}
     if not isinstance(slots, list) or not slots:
         return _connector_error('Không có slot Problem Bank nào để insert.', status=400, code='empty_problem_bank_slots')
@@ -2180,9 +2214,12 @@ def insert_problem_banks(request, course_id: str):
         if duplicate_refs:
             raise ValueError(f'Cùng một Library component xuất hiện ở nhiều slot; connector từ chối tạo đề trùng: {duplicate_refs[:5]}')
 
+        if bounded and (start >= len(all_refs) or start % 5 or
+                        (len(slots) > 1 and (start or len(all_refs) > 5))):
+            raise ValueError('Invalid quiz chunk range')
         legacy_cleanup = (
             _cleanup_legacy_ai_randomized_blocks(delete_item, store, user, unit_block)
-            if metadata.get('cleanup_legacy_ai_randomized_blocks', True)
+            if not start and metadata.get('cleanup_legacy_ai_randomized_blocks', True)
             else []
         )
 
@@ -2191,21 +2228,44 @@ def insert_problem_banks(request, course_id: str):
         for slot in slots:
             diagnostics: list[dict] = []
             expected_refs = _expected_library_component_refs(slot)
-            bank, bank_created, bank_diagnostics = _native_create_or_reuse_itembank(
-                create_xblock, delete_item, store, user, unit_block, slot,
-            )
-            diagnostics.extend(bank_diagnostics)
-            if bank_created:
-                created_locations.append(getattr(bank, 'location', bank))
-
-            # Existing AI-managed bank may be resumed only when every existing
-            # child belongs to the current plan. Never silently remove teacher
-            # content or stale children.
-            existing_by_ref = {}
-            with _bank_bulk_operations(store, bank):
-                existing_verification = _verify_native_itembank_block(
-                    store, bank, slot, existing_by_ref=existing_by_ref,
+            if start:
+                # Never create a replacement bank on continuation.
+                location = next((key for key in _children_locations(unit_block)
+                                 if _clean_usage_key(key) == cursor.get('bank_key')), None)
+                bank = _get_item_best_effort(store, location) if location else None
+                if (not bank or _block_type(bank) != 'itembank'
+                        or _display_name(bank) != _problem_bank_slot_display_name(slot)
+                        or int(bank.max_count) != int(slot.get('pick_count') or 1)):
+                    raise ValueError('Problem Bank đã thay đổi khi đang ghi.')
+                bank_created = False
+            else:
+                bank, bank_created, bank_diagnostics = _native_create_or_reuse_itembank(
+                    create_xblock, delete_item, store, user, unit_block, slot,
                 )
+                diagnostics.extend(bank_diagnostics)
+                if bank_created:
+                    created_locations.append(getattr(bank, 'location', bank))
+
+            existing_by_ref = {}
+            # Carry only identities across HTTP requests. Resolve locations
+            # from this bank, then recheck each child and its parent before
+            # syncing. Never scan the whole bank once per chunk.
+            locations = {_clean_usage_key(k): k for k in _children_locations(bank)}
+            children = list(locations)
+            if start:
+                remaining = cursor.get('remaining') or {}
+                if (cursor.get('children') != children or not isinstance(remaining, dict)
+                        or len(remaining) + start != len(children)
+                        or not set(remaining).issubset(expected_refs[start:])
+                        or not all(key in locations for key in remaining.values())):
+                    raise ValueError('Danh sách câu trên Studio đã thay đổi.')
+                existing_by_ref = {ref: locations[key] for ref, key in remaining.items()}
+                existing_verification = {}
+            else:
+                with _bank_bulk_operations(store, bank):
+                    existing_verification = _verify_native_itembank_block(
+                        store, bank, slot, existing_by_ref=existing_by_ref,
+                    )
             current_upstreams = set(existing_verification.get('child_upstreams') or [])
             unexpected_existing = sorted(current_upstreams - set(expected_refs))
             unlinked_existing = existing_verification.get('invalid_children') or []
@@ -2220,7 +2280,8 @@ def insert_problem_banks(request, course_id: str):
             # condition. Do exactly the same here.
             # Bound the number of staged writes and memory on large Finals.
             # Do not run concurrent create_child calls on the same parent.
-            for offset in range(0, len(expected_refs), 5):
+            stop = min(start + 5, len(expected_refs)) if bounded else len(expected_refs)
+            for offset in range(start, stop, 5):
                 with _bank_bulk_operations(store, bank):
                     for upstream_ref in expected_refs[offset:offset + 5]:
                         existing = None
@@ -2250,6 +2311,18 @@ def insert_problem_banks(request, course_id: str):
                 bank = _get_item_best_effort(store, getattr(bank, 'location', bank))
                 if bank is None:
                     raise RuntimeError('Không đọc lại được nhóm câu sau khi đồng bộ.')
+                if stop < len(expected_refs):
+                    persisted = [_clean_usage_key(k) for k in _children_locations(bank)]
+                    if len(persisted) != len(children) + total_children or not set(children).issubset(persisted):
+                        raise RuntimeError('Studio chưa lưu đủ câu trong đợt này.')
+                    remaining = {ref: _clean_usage_key(existing_by_ref[ref])
+                                 for ref in expected_refs[stop:] if ref in existing_by_ref}
+                    return finish({
+                        'ok': True, 'status': 'quiz_chunk_stored', 'created': bool(created_locations),
+                        'course_local_problem_children_created': total_children,
+                        'cursor': {'bank_key': _clean_usage_key(bank.location),
+                                   'next_offset': stop, 'children': persisted, 'remaining': remaining},
+                    })
                 verification = _verify_native_itembank_block(store, bank, slot)
             if not verification.get('selection_verified'):
                 raise RuntimeError(
@@ -2270,7 +2343,7 @@ def insert_problem_banks(request, course_id: str):
 
         if not blocks:
             raise RuntimeError('Không tạo được native Problem Bank nào.')
-        return _json_response({
+        return finish({
             'ok': True,
             'created': bool(created_locations),
             'status': 'native_itembanks_created_and_verified',

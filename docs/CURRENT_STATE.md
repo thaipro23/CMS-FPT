@@ -1,5 +1,9 @@
 # CMS-FPT — snapshot nguồn
 
+## Tạo Quiz bị timeout ở nhóm 1/1 · 26/12/2026
+
+Studio 0.1.21 cho phép xử lý tối đa 5 câu mỗi yêu cầu trong cùng một Problem Bank. Khi mất phản hồi, Dash chỉ đọc kết quả ghi. Giữ bản nháp nếu chưa xác nhận được. Xem [kiểm thử và triển khai](FPT_CMS_QUIZ_PERFORMANCE.md). Chưa triển khai.
+
 ## Final test · 25/12/2026
 
 Final mới có hẹn giờ dùng mốc bắt đầu từng lượt như Quiz. Dash mặc định chờ 3 phút, chọn 0 để làm lại ngay. Giữ mốc cũ nếu thiếu cấu hình hoặc ghi expires_at. Cập nhật LMS trước Dash. Chưa triển khai.
