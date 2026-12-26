@@ -179,6 +179,7 @@ class ResetRuntimeTests(unittest.TestCase):
 
     def test_failed_official_reset_rolls_back_before_cleaning_containers(self):
         before = list(SavedModule.objects.order_by('id').values())
+
         def failure(*args, **kwargs):
             self.official_reset(*args, **kwargs)
             raise RuntimeError('official reset failed')
@@ -199,6 +200,7 @@ class ResetRuntimeTests(unittest.TestCase):
     def test_transient_lookup_cannot_promote_outside_unit_selection_to_reset_target(self):
         SavedModule.objects.filter(module_state_key=self.bank).update(
             state=json.dumps({'selected': [['problem', 'final']]}))
+
         def lookup(key):
             if key == self.final:
                 raise RuntimeError('modulestore temporarily unavailable')
@@ -308,8 +310,8 @@ class ResetRuntimeTests(unittest.TestCase):
     def test_new_timer_failure_rolls_back_reset_and_sends_no_grade_task(self):
         config = UnitQuizTimerConfig.objects.create(course_id=str(COURSE), unit_usage_key=str(self.unit), cooldown_seconds=0)
         UnitQuizSession.objects.create(user=self.user, config=config, course_id=str(COURSE), unit_usage_key=str(self.unit),
-                                       status=UnitQuizSession.STATUS_RESET_READY, started_at=timezone.now()-timedelta(hours=1),
-                                       expires_at=timezone.now()-timedelta(minutes=30), reset_available_at=timezone.now()-timedelta(minutes=20))
+                                       status=UnitQuizSession.STATUS_RESET_READY, started_at=timezone.now() - timedelta(hours=1),
+                                       expires_at=timezone.now() - timedelta(minutes=30), reset_available_at=timezone.now() - timedelta(minutes=20))
         before = list(SavedModule.objects.order_by('id').values())
         with patch.object(UnitQuizSession.objects, 'create', side_effect=RuntimeError('new timer failed')):
             with self.assertRaisesRegex(RuntimeError, 'new timer failed'):
@@ -324,13 +326,16 @@ class ResetRuntimeTests(unittest.TestCase):
         acquire = services.UnitResetCourseGradeLock.acquire
         get_config = services._get_timer_config
         get_session = services._latest_quiz_session
+
         def lock(*args):
             events.append('lock')
             return acquire(*args)
+
         def timer(*args, **kwargs):
             events.append('config')
             self.assertTrue(kwargs['for_update'])
             return get_config(*args, **kwargs)
+
         def session(*args, **kwargs):
             self.assertTrue(kwargs['for_update'])
             return get_session(*args, **kwargs)
@@ -367,6 +372,7 @@ class ResetRuntimeTests(unittest.TestCase):
             self._new_guard_session(config, UnitQuizSession.STATUS_RESET_READY, i)
 
         reads = []
+
         def get_item(key):
             reads.append(key)
             return self.blocks[key]
@@ -507,6 +513,7 @@ class ResetRuntimeTests(unittest.TestCase):
     def test_duplicate_completed_task_does_not_recalculate_again(self):
         row = self.reconciliation()
         totals = []
+
         def update(**kwargs):
             totals.append(SavedModule.objects.filter(student=self.user).aggregate(total=models.Sum('grade'))['total'])
             return SimpleNamespace(percent=1, letter_grade='Pass')
@@ -523,6 +530,7 @@ class ResetRuntimeTests(unittest.TestCase):
         lock_model = reset_models.UnitResetCourseGradeLock
         used_locks = []
         acquire = lock_model.acquire
+
         def capture(user_id, course_id):
             self.assertTrue(connection.in_atomic_block)
             lock = acquire(user_id, course_id)
@@ -540,6 +548,7 @@ class ResetRuntimeTests(unittest.TestCase):
 
     def test_final_factory_failure_is_durable_and_propagates(self):
         row = self.reconciliation()
+
         def fail(**kwargs):
             raise RuntimeError('grade rebuild failed')
         with self.assertRaisesRegex(RuntimeError, 'grade rebuild failed'):
@@ -557,6 +566,7 @@ class ResetRuntimeTests(unittest.TestCase):
 
     def test_retry_is_visible_then_successful_redelivery_completes(self):
         row = self.reconciliation()
+
         def fail(**kwargs):
             raise RuntimeError('temporary grade error')
         with patch.object(tasks.reconcile_unit_reset_grade, 'retry', side_effect=Retry('scheduled')):
@@ -572,6 +582,7 @@ class ResetRuntimeTests(unittest.TestCase):
 
     def test_failed_retry_publish_cannot_remain_retrying_without_a_task(self):
         row = self.reconciliation()
+
         def fail(**kwargs):
             raise RuntimeError('temporary grade error')
         with patch.object(tasks.reconcile_unit_reset_grade, 'retry', side_effect=RuntimeError('broker unavailable')):

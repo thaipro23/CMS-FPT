@@ -8,8 +8,8 @@ from django.conf import settings
 
 if not settings.configured:
     settings.configure(SECRET_KEY='analytics-test', AI_CONNECTOR_HMAC_SECRET='timer-hmac-test', USE_TZ=True,
-        INSTALLED_APPS=['django.contrib.auth', 'django.contrib.contenttypes', 'openedx_unit_reset'],
-        DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}},
+                       INSTALLED_APPS=['django.contrib.auth', 'django.contrib.contenttypes', 'openedx_unit_reset'],
+                       DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}},
         CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}})
 django.setup()
 
@@ -36,10 +36,10 @@ def timer():
     get_user_model().objects.all().delete()
     user = get_user_model().objects.create(username='learner')
     UnitQuizTimerConfig.objects.create(course_id=COURSE, unit_usage_key=UNIT,
-        sequence_usage_key='sequence', title='Quiz 1', duration_seconds=900, cooldown_seconds=0)
+                                       sequence_usage_key='sequence', title='Quiz 1', duration_seconds=900, cooldown_seconds=0)
     request = RequestFactory().post('/start', json.dumps({'course_id': COURSE,
-        'unit_usage_key': UNIT, 'started_at': '1900-01-01', 'unit_reset_nonce': 'client-value'}),
-        content_type='application/json')
+                                                          'unit_usage_key': UNIT, 'started_at': '1900-01-01', 'unit_reset_nonce': 'client-value'}),
+                                    content_type='application/json')
     request.user = user
     request._dont_enforce_csrf_checks = True
     return request
@@ -94,8 +94,8 @@ def test_real_capa_generated_response_and_group_label_ids_do_not_change_clone_id
     for name in ('clonea', 'cloneb'):
         root = etree.fromstring(f'<problem><p>Prompt</p><multiplechoiceresponse id="{name}_1"><label id="multiinput-group-label-{name}_1">Choose</label><choicegroup id="{name}_2_1" multiinput-group-label-id="multiinput-group-label-{name}_1"><choice>A</choice></choicegroup></multiplechoiceresponse></problem>')
         block = SimpleNamespace(data='<problem>same original definition</problem>',
-            location=name, get_parent=lambda: SimpleNamespace(category='vertical', location=UNIT),
-            lcp=SimpleNamespace(responders={'r': SimpleNamespace(xml=root[1], answer_ids=[name + '_2_1'])}))
+                                location=name, get_parent=lambda: SimpleNamespace(category='vertical', location=UNIT),
+                                lcp=SimpleNamespace(responders={'r': SimpleNamespace(xml=root[1], answer_ids=[name + '_2_1'])}))
         payload = {'submission': {name + '_2_1': {'answer': 'A', 'correct': True}}}
         result = analytics.enrich_problem_check(block, payload)
         hashes.append(result['submission'][name + '_2_1']['question_hash'])

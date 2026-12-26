@@ -47,7 +47,6 @@ redir @fpt_unknown_mfe_path {% if ENABLE_HTTPS %}https://{% else %}http://{% end
 ))
 
 
-
 # Remove Tutor edge Caddy.
 # MFE remains internal ClusterIP behind HAProxy.
 hooks.Filters.ENV_PATCHES.add_item((

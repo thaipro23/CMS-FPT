@@ -231,9 +231,6 @@ def _split_display_name(item: Any, username: str, person_type: str) -> tuple[str
     return token[:150], token[:150], token[:255]
 
 
-
-
-
 def _import_attr_first(candidates: list[tuple[str, str]]) -> tuple[Any | None, str, str | None]:
     """Import the first available Open edX symbol across release-specific paths.
 
@@ -919,8 +916,6 @@ def _persistent_grade_snapshot(course_key: Any, users: list[Any]) -> dict[int, d
     return result
 
 
-
-
 def _datetime_iso(value: Any) -> str | None:
     if value is None or value == '':
         return None
@@ -944,8 +939,6 @@ def _datetime_iso(value: Any) -> str | None:
         return dt.replace(tzinfo=VN_TZ).isoformat()
     except Exception:
         return raw
-
-
 
 
 def _safe_json_loads(value: Any) -> Any:
@@ -1062,7 +1055,6 @@ def _student_module_row_has_learning_activity(row: dict[str, Any]) -> bool:
     return _student_module_state_has_learning_activity(row.get('state'))
 
 
-
 def _student_module_sequential_state_has_position(value: Any) -> bool:
     """Return true only for learner-opened subsection StudentModule state.
 
@@ -1081,12 +1073,11 @@ def _student_module_sequential_state_has_position(value: Any) -> bool:
         return False
 
 
-
-
 def _completion_denominator_block_snapshot(course_key: Any) -> dict[str, Any]:
     """Return completion denominator materialized by the unified course index."""
     index = _course_learning_index(course_key)
     return dict(index.get('completion_denominator') or _empty_completion_denominator_snapshot())
+
 
 def _latest_datetime_iso(left: Any, right: Any) -> Any:
     if left is None:
@@ -1133,7 +1124,6 @@ def _looks_like_quiz_component(name: Any, block: Any | None = None) -> bool:
         except Exception:
             pass
     return False
-
 
 
 def _empty_completion_denominator_snapshot() -> dict[str, Any]:
@@ -1356,7 +1346,6 @@ def _materialize_course_learning_index(course_key: Any, *, store: Any | None = N
     return index
 
 
-
 def _build_course_learning_index(course_key: Any) -> dict[str, Any]:
     """Build the analytics course index inside one modulestore bulk operation.
 
@@ -1390,6 +1379,7 @@ def _build_course_learning_index(course_key: Any) -> dict[str, Any]:
         # than turning class analytics into a hard 500.
         return _materialize_course_learning_index(course_key, store=store)
 
+
 def _course_learning_index(course_key: Any) -> dict[str, Any]:
     """Return one request-local unified course learning index."""
     cache = _COURSE_LEARNING_INDEX_REQUEST_CACHE.get()
@@ -1405,6 +1395,7 @@ def _course_learning_index(course_key: Any) -> dict[str, Any]:
 def _course_outline_quiz_components(course_key: Any) -> list[dict[str, Any]]:
     index = _course_learning_index(course_key)
     return [dict(item) for item in (index.get('planned_components') or [])]
+
 
 def _component_grade_snapshot(course_key: Any, users: list[Any]) -> dict[int, list[dict[str, Any]]]:
     """Best-effort subsection/component grade breakdown.
@@ -1529,7 +1520,6 @@ def _component_grade_snapshot(course_key: Any, users: list[Any]) -> dict[int, li
     return result
 
 
-
 def _subsection_problem_index(course_key: Any) -> dict[str, dict[str, Any]]:
     """Map problem usage keys to their nearest subsection from the unified index."""
     index = _course_learning_index(course_key)
@@ -1537,6 +1527,7 @@ def _subsection_problem_index(course_key: Any) -> dict[str, dict[str, Any]]:
         key: dict(value)
         for key, value in (index.get('problem_to_subsection') or {}).items()
     }
+
 
 def _stored_itembank_grade_scope(course_key: Any, user_ids: list, problem_rows: list, index: dict, StudentModule: Any) -> dict:
     """Read persisted selections; never promote stale/incomplete random scores."""
@@ -1668,9 +1659,6 @@ def _student_module_problem_grade_snapshot(course_key: Any, users: list[Any]) ->
     return result
 
 
-
-
-
 def _extract_completion_percent_from_payload(value: Any) -> float | None:
     """Extract Course completion percent from nested official progress payloads.
 
@@ -1797,6 +1785,7 @@ def _payload_has_completion_summary(value: Any, depth: int = 0) -> bool:
     if isinstance(value, list):
         return any(_payload_has_completion_summary(item, depth + 1) for item in value)
     return False
+
 
 def _serialize_response_payload(response: Any) -> Any:
     try:
@@ -1960,6 +1949,7 @@ def _completion_api_progress_snapshot(course_key: Any, users: list[Any]) -> dict
         }
     return result
 
+
 def _course_home_progress_snapshot(course_key: Any, users: list[Any]) -> dict[int, dict[str, Any]]:
     """Return official completion without invoking synthetic HTTP/view routes.
 
@@ -1969,6 +1959,7 @@ def _course_home_progress_snapshot(course_key: Any, users: list[Any]) -> dict[in
     ``_completion_snapshot`` when this API is unavailable.
     """
     return _completion_api_progress_snapshot(course_key, users)
+
 
 def _completion_snapshot(course_key: Any, users: list[Any], *, skip_course_home_progress: bool = False) -> tuple[dict[int, dict[str, Any]], int | None]:
     result: dict[int, dict[str, Any]] = {}
@@ -2160,7 +2151,6 @@ def _completion_snapshot(course_key: Any, users: list[Any], *, skip_course_home_
     return result, total_blocks
 
 
-
 def _compact_progress_payload(progress: dict[str, Any]) -> dict[str, Any]:
     """Return only fields AI Server needs for class detail persistence.
 
@@ -2191,6 +2181,7 @@ def _compact_progress_payload(progress: dict[str, Any]) -> dict[str, Any]:
         'itembank_selection_issue_count',
     ]
     return {key: progress.get(key) for key in keys if key in progress and progress.get(key) is not None}
+
 
 def _student_learning_results_on_selected_database_uncached(course_id: str, requested: list[dict[str, Any]], *, compact: bool = False, skip_course_home_progress: bool = False) -> list[dict[str, Any]]:
     course_key = _course_key_from_string(course_id)

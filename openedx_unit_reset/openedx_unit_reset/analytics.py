@@ -51,7 +51,7 @@ def _response_definition(block, input_id):
             for child in normalized.iter():
                 for attr, value in list(child.attrib.items()):
                     child.set(attr, re.sub(r'(?<![\w])' + re.escape(prefix) + r'(_\d+(?:_\d+)?)(?![\w])',
-                                          r'capa\1', value))
+                                           r'capa\1', value))
             parts.append(etree.tostring(normalized, encoding='unicode', with_tail=False))
         return ''.join(parts)
     return None

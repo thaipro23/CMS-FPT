@@ -209,7 +209,6 @@ def reset_unit_attempt(request):
         return JsonResponse({"success": False, "code": "INTERNAL_ERROR", "message": str(exc)}, status=500)
 
 
-
 def _quiz_required_fields_from_query(request):
     course_id = request.GET.get('course_id')
     unit_usage_key = request.GET.get('unit_usage_key')
@@ -784,4 +783,3 @@ def quiz_session_runtime_js(request):
     response = HttpResponse(js, content_type='application/javascript; charset=utf-8')
     response['Cache-Control'] = 'no-store, max-age=0'
     return response
-

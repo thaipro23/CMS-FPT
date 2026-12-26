@@ -349,8 +349,6 @@ def get_latest_studentmodule_modified(user, course_key, reset_keys):
     return result.get("latest")
 
 
-
-
 def get_reset_student_attempts():
     """Import Open edX's supported reset API lazily."""
     try:
@@ -700,10 +698,10 @@ def reset_unit_for_current_user(request, course_id, unit_usage_key, cooldown_sec
     }
 
 
-
 # ---------------------------------------------------------------------------
 # Custom timed practice quiz service
 # ---------------------------------------------------------------------------
+
 
 def _iso(dt):
     return dt.isoformat() if dt else None
@@ -1276,6 +1274,7 @@ def _reset_locked_quiz_attempt(request, course_key, unit_key, config, latest, ex
     data['force_problem_reload'] = True
     data['message'] = 'Đã làm lại bài. Hệ thống đã reset sạch trạng thái bài và bắt đầu lượt mới. Vui lòng tải lại Unit nếu giao diện chưa tự cập nhật.'
     return data
+
 
 def is_late_submit_blocked(user, course_id, problem_usage_key):
     """Best-effort server-side guard for problem_check after timer expired.

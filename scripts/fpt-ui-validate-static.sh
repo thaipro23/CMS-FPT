@@ -40,7 +40,8 @@ log "Checking Unit Reset grade isolation"
 # Separate processes isolate standalone Django settings and database fixtures.
 (
   cd openedx_unit_reset
-  python -m pytest tests -v
+  python -m pytest tests --ignore=tests/analytics -v
+  python -m pytest tests/analytics -v
 )
 
 log "Checking vendored assets"
