@@ -10,6 +10,8 @@ TRANSFORMER = Path(__file__).resolve().parents[1] / "library_content.py"
 
 
 class ItemBankReadOnlyPolicyTests(unittest.TestCase):
+    """Verify the read-only policy without Django dependencies."""
+
     @classmethod
     def setUpClass(cls):
         spec = importlib.util.spec_from_file_location("itembank_read_only_under_test", MODULE)

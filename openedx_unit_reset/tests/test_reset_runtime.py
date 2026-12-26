@@ -24,7 +24,7 @@ django.setup()
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
-from django.db import connection, models, transaction
+from django.db import DatabaseError, connection, models, transaction
 from django.utils import timezone
 from opaque_keys.edx.keys import CourseKey, UsageKey
 from openedx_unit_reset import services, tasks
@@ -124,6 +124,29 @@ class ResetRuntimeTests(unittest.TestCase):
         self.assertTrue(score_deleted)
         SavedCompletion.objects.filter(user_id=user_id, block_key=UsageKey.from_string(usage_id)).update(value=0)
 
+    def test_retry_only_once_before_quiz_changes(self):
+        conflict = DatabaseError('concurrent first lock')
+        conflict.__cause__ = Exception()
+        conflict.__cause__.sqlstate = '23505'
+        with patch.object(connection, 'vendor', 'postgresql'), patch.object(
+            services, '_lock_quiz_attempt', side_effect=conflict
+        ) as lock:
+            with self.assertRaises(DatabaseError):
+                services.reset_quiz_session_for_current_user(self.request, str(COURSE), str(self.unit))
+        self.assertEqual(lock.call_count, 2)
+        self.assertFalse(self.reset_calls)
+
+    def test_no_replay_after_quiz_mutation_started(self):
+        conflict = DatabaseError('serialization conflict')
+        conflict.__cause__ = Exception()
+        conflict.__cause__.sqlstate = '40001'
+        with patch.object(connection, 'vendor', 'postgresql'), patch.object(
+            services, '_lock_quiz_attempt', return_value=(None, None)
+        ), patch.object(services, '_reset_locked_quiz_attempt', side_effect=conflict) as apply_reset:
+            with self.assertRaises(DatabaseError):
+                services.reset_quiz_session_for_current_user(self.request, str(COURSE), str(self.unit))
+        self.assertEqual(apply_reset.call_count, 1)
+
     def test_selected_quiz_reset_preserves_quiz_one_final_and_unselected_problem(self):
         before = {key: SavedModule.objects.values().get(module_state_key=key)
                   for key in (self.other, self.final, self.unselected)}
@@ -156,6 +179,7 @@ class ResetRuntimeTests(unittest.TestCase):
 
     def test_failed_official_reset_rolls_back_before_cleaning_containers(self):
         before = list(SavedModule.objects.order_by('id').values())
+
         def failure(*args, **kwargs):
             self.official_reset(*args, **kwargs)
             raise RuntimeError('official reset failed')
@@ -176,6 +200,7 @@ class ResetRuntimeTests(unittest.TestCase):
     def test_transient_lookup_cannot_promote_outside_unit_selection_to_reset_target(self):
         SavedModule.objects.filter(module_state_key=self.bank).update(
             state=json.dumps({'selected': [['problem', 'final']]}))
+
         def lookup(key):
             if key == self.final:
                 raise RuntimeError('modulestore temporarily unavailable')
@@ -193,11 +218,100 @@ class ResetRuntimeTests(unittest.TestCase):
         self.assertTrue(SavedModule.objects.filter(module_state_key=self.bank, grade=8).exists())
         self.assertTrue(SavedModule.objects.filter(module_state_key=self.selected).exists())
 
+    def start_practice_quiz(self, cooldown=180, metadata=None):
+        UnitQuizTimerConfig.objects.create(
+            course_id=str(COURSE), unit_usage_key=str(self.unit), duration_seconds=900,
+            cooldown_seconds=cooldown,
+            metadata_json={'retake_cooldown_base': 'started_at'} if metadata is None else metadata,
+        )
+        return services.start_quiz_session_for_current_user(self.request, str(COURSE), str(self.unit))
+
+    def test_early_retake_boundary_refresh_and_duplicate_reset(self):
+        start = timezone.now()
+        args = (self.request, str(COURSE), str(self.unit))
+        with patch.object(timezone, 'now', return_value=start):
+            first = self.start_practice_quiz()
+        deadline = start + timedelta(minutes=3)
+        self.assertEqual(first['reset_available_at'], deadline.isoformat())
+        with patch.object(timezone, 'now', return_value=deadline - timedelta(microseconds=1)):
+            refreshed = services.start_quiz_session_for_current_user(*args)
+            self.assertEqual(refreshed['id'], first['id'])
+            self.assertEqual(refreshed['reset_wait_seconds'], 1)
+            with self.assertRaises(services.ResetCooldownError) as err:
+                services.reset_quiz_session_for_current_user(*args, expected_session_id=first['id'])
+            self.assertEqual(err.exception.wait_seconds, 1)
+            self.assertEqual(self.reset_calls, [])
+        with patch.object(timezone, 'now', return_value=deadline):
+            status = services.get_quiz_session_status_for_current_user(*args)
+            self.assertTrue(status['can_reset'])
+            self.assertEqual(status['status'], 'ACTIVE')
+            self.assertEqual(status['remaining_seconds'], 720)
+            second = services.reset_quiz_session_for_current_user(*args, expected_session_id=first['id'])
+            self.assertEqual(second['attempt_no'], 2)
+            self.assertEqual(second['remaining_seconds'], 900)
+            self.assertEqual(second['reset_wait_seconds'], 180)
+            for action in (
+                lambda: services.reset_quiz_session_for_current_user(*args, expected_session_id=first['id']),
+                lambda: services.timeout_quiz_session_for_current_user(*args, payload={'session_id': first['id']}),
+                lambda: services.lock_quiz_session_for_current_user(*args, payload={'session_id': first['id']}),
+            ):
+                with self.assertRaises(services.UnitResetError) as err:
+                    action()
+                self.assertEqual(err.exception.code, 'QUIZ_ATTEMPT_CHANGED')
+            self.assertEqual(self.reset_calls, [self.selected])
+
+    def test_practice_deadline_can_be_zero_or_longer_than_duration(self):
+        for delay in (0, 1200):
+            with self.subTest(delay=delay):
+                UnitQuizTimerConfig.objects.all().delete()
+                data = self.start_practice_quiz(cooldown=delay)
+                self.assertEqual(data['reset_wait_seconds'], delay)
+                self.assertEqual(data['can_reset'], delay == 0)
+
+    def test_iframe_runtime_uses_configured_mfe_origins(self):
+        from openedx_unit_reset.views import quiz_session_runtime_js
+        with patch.object(settings, 'AI_QUIZ_RUNTIME_ALLOWED_ORIGINS',
+                          'https://edx.cms.fpl.edu.vn/, https://app.cms.fpl.edu.vn', create=True):
+            script = quiz_session_runtime_js(SimpleNamespace(method='GET')).content.decode()
+        self.assertIn('["https://edx.cms.fpl.edu.vn", "https://app.cms.fpl.edu.vn"]', script)
+        self.assertNotIn('__QUIZ_PARENT_ORIGINS__', script)
+        self.assertIn('session_id: event.data.session_id', script)
+
+    def test_final_test_ignores_early_practice_flag(self):
+        data = self.start_practice_quiz(cooldown=0, metadata={
+            'assessment_type': 'final_test', 'retake_cooldown_base': 'started_at',
+        })
+        self.assertFalse(data['can_reset'])
+        self.assertEqual(data['reset_wait_seconds'], 900)
+
+    def test_expiry_based_config_keeps_full_duration_plus_wait(self):
+        data = self.start_practice_quiz(metadata={})
+        self.assertFalse(data['can_reset'])
+        self.assertEqual(data['reset_wait_seconds'], 1080)
+
+    def test_expiry_allows_auto_submit_to_finish_before_early_retake(self):
+        args = (self.request, str(COURSE), str(self.unit))
+        now = timezone.now()
+        with patch.object(timezone, 'now', return_value=now):
+            session = self.start_practice_quiz()
+        with patch.object(timezone, 'now', return_value=now + timedelta(minutes=15)):
+            status = services.get_quiz_session_status_for_current_user(*args)
+            self.assertFalse(status['can_reset'])
+            services.timeout_quiz_session_for_current_user(*args, payload={'session_id': session['id']})
+            duplicate = services.timeout_quiz_session_for_current_user(*args, payload={'session_id': session['id']})
+            self.assertFalse(duplicate['accepted'])
+            with self.assertRaises(services.ResetCooldownError):
+                services.reset_quiz_session_for_current_user(*args)
+            services.lock_quiz_session_for_current_user(
+                *args, payload={'session_id': session['id'], 'auto_submit_done': True},
+            )
+            self.assertTrue(services.get_quiz_session_status_for_current_user(*args)['can_reset'])
+
     def test_new_timer_failure_rolls_back_reset_and_sends_no_grade_task(self):
         config = UnitQuizTimerConfig.objects.create(course_id=str(COURSE), unit_usage_key=str(self.unit), cooldown_seconds=0)
         UnitQuizSession.objects.create(user=self.user, config=config, course_id=str(COURSE), unit_usage_key=str(self.unit),
-                                       status=UnitQuizSession.STATUS_RESET_READY, started_at=timezone.now()-timedelta(hours=1),
-                                       expires_at=timezone.now()-timedelta(minutes=30), reset_available_at=timezone.now()-timedelta(minutes=20))
+                                       status=UnitQuizSession.STATUS_RESET_READY, started_at=timezone.now() - timedelta(hours=1),
+                                       expires_at=timezone.now() - timedelta(minutes=30), reset_available_at=timezone.now() - timedelta(minutes=20))
         before = list(SavedModule.objects.order_by('id').values())
         with patch.object(UnitQuizSession.objects, 'create', side_effect=RuntimeError('new timer failed')):
             with self.assertRaisesRegex(RuntimeError, 'new timer failed'):
@@ -212,13 +326,16 @@ class ResetRuntimeTests(unittest.TestCase):
         acquire = services.UnitResetCourseGradeLock.acquire
         get_config = services._get_timer_config
         get_session = services._latest_quiz_session
+
         def lock(*args):
             events.append('lock')
             return acquire(*args)
+
         def timer(*args, **kwargs):
             events.append('config')
             self.assertTrue(kwargs['for_update'])
             return get_config(*args, **kwargs)
+
         def session(*args, **kwargs):
             self.assertTrue(kwargs['for_update'])
             return get_session(*args, **kwargs)
@@ -255,6 +372,7 @@ class ResetRuntimeTests(unittest.TestCase):
             self._new_guard_session(config, UnitQuizSession.STATUS_RESET_READY, i)
 
         reads = []
+
         def get_item(key):
             reads.append(key)
             return self.blocks[key]
@@ -395,6 +513,7 @@ class ResetRuntimeTests(unittest.TestCase):
     def test_duplicate_completed_task_does_not_recalculate_again(self):
         row = self.reconciliation()
         totals = []
+
         def update(**kwargs):
             totals.append(SavedModule.objects.filter(student=self.user).aggregate(total=models.Sum('grade'))['total'])
             return SimpleNamespace(percent=1, letter_grade='Pass')
@@ -411,6 +530,7 @@ class ResetRuntimeTests(unittest.TestCase):
         lock_model = reset_models.UnitResetCourseGradeLock
         used_locks = []
         acquire = lock_model.acquire
+
         def capture(user_id, course_id):
             self.assertTrue(connection.in_atomic_block)
             lock = acquire(user_id, course_id)
@@ -428,6 +548,7 @@ class ResetRuntimeTests(unittest.TestCase):
 
     def test_final_factory_failure_is_durable_and_propagates(self):
         row = self.reconciliation()
+
         def fail(**kwargs):
             raise RuntimeError('grade rebuild failed')
         with self.assertRaisesRegex(RuntimeError, 'grade rebuild failed'):
@@ -445,6 +566,7 @@ class ResetRuntimeTests(unittest.TestCase):
 
     def test_retry_is_visible_then_successful_redelivery_completes(self):
         row = self.reconciliation()
+
         def fail(**kwargs):
             raise RuntimeError('temporary grade error')
         with patch.object(tasks.reconcile_unit_reset_grade, 'retry', side_effect=Retry('scheduled')):
@@ -460,6 +582,7 @@ class ResetRuntimeTests(unittest.TestCase):
 
     def test_failed_retry_publish_cannot_remain_retrying_without_a_task(self):
         row = self.reconciliation()
+
         def fail(**kwargs):
             raise RuntimeError('temporary grade error')
         with patch.object(tasks.reconcile_unit_reset_grade, 'retry', side_effect=RuntimeError('broker unavailable')):

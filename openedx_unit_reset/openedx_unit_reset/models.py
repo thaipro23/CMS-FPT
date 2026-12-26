@@ -125,7 +125,6 @@ class UnitResetGradeReconciliation(models.Model):
         return f"{self.user_id} {self.course_id} {self.unit_usage_key} {self.status}"
 
 
-
 class UnitQuizTimerConfig(models.Model):
     """Custom timed-practice config per Open edX Unit created by AI Server.
 

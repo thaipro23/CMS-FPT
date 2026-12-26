@@ -36,10 +36,13 @@ python -m py_compile \
   scripts/fpt-ui-validate-assets.py
 
 log "Checking Unit Reset grade isolation"
-PYTHONPATH=openedx_unit_reset python -m unittest discover \
-  -s openedx_unit_reset/tests \
-  -p 'test_*.py' \
-  -v
+# Run from the distribution root, so the nested runtime package wins import resolution.
+# Separate processes isolate standalone Django settings and database fixtures.
+(
+  cd openedx_unit_reset
+  python -m pytest tests --ignore=tests/analytics -v
+  python -m pytest tests/analytics -v
+)
 
 log "Checking vendored assets"
 python scripts/fpt-ui-validate-assets.py

@@ -18,14 +18,17 @@ ASSET_DIR="$REPO_ROOT/fpt_indigo_ui/assets"
 LEGACY_ASSET_DIR="$REPO_ROOT/tutor-plugins/fpt-assets"
 FPT_PLUGIN="$REPO_ROOT/tutor-plugins/fpt_indigo_ui.py"
 ALLOW_UNTESTED_BASELINE="${FPT_UI_ALLOW_UNTESTED_BASELINE:-0}"
-EXPECTED_COMMON_VERSION="release/ulmo.4"
-EXPECTED_TUTOR_VERSION="21.0.9"
-EXPECTED_TUTOR_MFE_VERSION="21.0.2"
+EXPECTED_COMMON_VERSION="release/ulmo.5"
+EXPECTED_TUTOR_VERSION="21.0.11"
+EXPECTED_TUTOR_MFE_VERSION="21.0.3"
 EXPECTED_TUTOR_INDIGO_VERSION="21.2.1"
-EXPECTED_ULMO4_COMMIT="46c543590c78aa1bfa846d47a4f1c5c6ec388490"
+EXPECTED_ULMO_SECURITY_COMMIT="084e5fed241883b30fd457690cb47601931435c2"
 LEARNING_REPO="${FPT_LEARNING_REPO:-/opt/openedx/frontend-app-learning}"
-LEARNING_BRANCH="${FPT_LEARNING_BRANCH:-mfe-unit-reset-runtime-clean}"
+LEARNING_BRANCH="${FPT_LEARNING_BRANCH:-upgrade/ulmo5-fpt-20261225}"
 SKIP_LEARNING_GUARD="${FPT_UI_SKIP_LEARNING_GUARD:-0}"
+if [ "$ALLOW_UNTESTED_BASELINE" != 0 ] || [ "$SKIP_LEARNING_GUARD" != 0 ]; then
+  fail "Compatibility and Learning source guards must remain enabled for this candidate"
+fi
 
 log "Repository: $REPO_ROOT"
 log "Tutor root: $TUTOR_ROOT"
@@ -61,8 +64,8 @@ for package, wanted in expected.items():
     print(f'[fpt-ui] {package}={actual} PASS')
 PYVERS
 
-  git -C "$REPO_ROOT" merge-base --is-ancestor "$EXPECTED_ULMO4_COMMIT" HEAD || fail "Checked-out FPT branch does not contain the official release/ulmo.4 baseline commit $EXPECTED_ULMO4_COMMIT. Pull the latest fpt-indigo-ui before building."
-  log "Open edX release/ulmo.4 ancestry PASS"
+  git -C "$REPO_ROOT" merge-base --is-ancestor "$EXPECTED_ULMO_SECURITY_COMMIT" HEAD || fail "Checked-out FPT branch does not contain the official release/ulmo.5 baseline commit $EXPECTED_ULMO_SECURITY_COMMIT. Pull the latest fpt-indigo-ui before building."
+  log "Open edX release/ulmo.5 ancestry PASS"
 else
   warn "FPT_UI_ALLOW_UNTESTED_BASELINE=1: baseline compatibility guards are bypassed"
 fi
@@ -165,6 +168,7 @@ if [ "$SKIP_LEARNING_GUARD" != "1" ]; then
   if ! git -C "$LEARNING_REPO" diff --quiet || ! git -C "$LEARNING_REPO" diff --cached --quiet; then
     fail "Learning repo has tracked local modifications. Commit/stash them before rebuilding the shared MFE image."
   fi
+  [ "$(git -C "$LEARNING_REPO" rev-parse 'HEAD^{tree}')" = "efe521e32a8c2a2aea768c1afd4d38fe74275067" ] || fail "Learning candidate tree does not match the reviewed Ulmo source"
   python "$REPO_ROOT/scripts/fpt_learning_runtime_guard.py" \
     "$LEARNING_REPO/package-lock.json" \
     || fail "Learning runtime compatibility guard failed"
@@ -288,8 +292,8 @@ grep -Fq 'const FptHeaderLogo' "$MFE_ENV_CONFIG" || fail "Generated MFE env.conf
 grep -Fq 'const FptFooter' "$MFE_ENV_CONFIG" || fail "Generated MFE env.config.jsx is missing FPT footer runtime"
 grep -Fq 'const FptLearnerBanner' "$MFE_ENV_CONFIG" || fail "Generated MFE env.config.jsx is missing FPT learner banner runtime"
 grep -Fq "org.openedx.frontend.layout.learning_header_actions.v1" "$MFE_ENV_CONFIG" || fail "Generated MFE config is missing the Learning presence slot"
-grep -Fq "org.openedx.frontend.layout.studio_header_search_button_slot.v1" "$MFE_ENV_CONFIG" || fail "Generated MFE config is missing the Ulmo.4 Authoring presence slot"
-grep -Fq "org.openedx.frontend.layout.header_desktop_secondary_menu.v1" "$MFE_ENV_CONFIG" || fail "Generated MFE config is missing the Ulmo.4 standard header presence slot"
+grep -Fq "org.openedx.frontend.layout.studio_header_search_button_slot.v1" "$MFE_ENV_CONFIG" || fail "Generated MFE config is missing the Ulmo.5+security Authoring presence slot"
+grep -Fq "org.openedx.frontend.layout.header_desktop_secondary_menu.v1" "$MFE_ENV_CONFIG" || fail "Generated MFE config is missing the Ulmo.5+security standard header presence slot"
 if grep -Fq "org.openedx.frontend.layout.header_desktop_secondary_menu.v2" "$MFE_ENV_CONFIG"; then
   fail "Generated MFE config contains the unsupported standard header v2 slot"
 fi
@@ -320,7 +324,7 @@ grep -Fq 'COURSE_IMPORT_EXPORT_STORAGE = USER_TASKS_ARTIFACT_STORAGE' "$GENERATE
 log "Rendered CMS artifact-proxy configuration PASS"
 
 if [ "$ALLOW_UNTESTED_BASELINE" != "1" ]; then
-  grep -Fq 'ADD --keep-git-dir=true https://github.com/openedx/frontend-app-authn.git#release/ulmo.4 .' "$MFE_DOCKERFILE" || fail "Generated MFE Dockerfile is not sourcing Authn from release/ulmo.4"
+  grep -Fq 'ADD --keep-git-dir=true https://github.com/openedx/frontend-app-authn.git#release/ulmo.5 .' "$MFE_DOCKERFILE" || fail "Generated MFE Dockerfile is not sourcing Authn from release/ulmo.5"
 fi
 
 python - "$MFE_DOCKERFILE" <<'PYORDER'
@@ -340,4 +344,4 @@ print('[fpt-ui] Generated canonical Authn ordering PASS')
 PYORDER
 
 log "Generated MFE Dockerfile verified: $MFE_DOCKERFILE"
-log "Setup OK: Ulmo.4/Tutor 21.0.9 baseline, clean source, rendered config, Unit Reset Learning build mount, plugins linked, assets vendored, canonical Authn verified"
+log "Setup OK: Ulmo.5+security/Tutor 21.0.11 baseline, clean source, rendered config, Unit Reset Learning build mount, plugins linked, assets vendored, canonical Authn verified"

@@ -98,7 +98,9 @@ jobs:
 
       - name: Install Python dependencies
         run: |
-          make dev-requirements
+          sudo apt-get install -y default-libmysqlclient-dev pkg-config
+          PIP_NO_BINARY=mysqlclient PIP_NO_CACHE_DIR=1 make dev-requirements
+          python -c "import MySQLdb"
           if [[ "${{ matrix.django-version }}" != "pinned" ]]; then
             pip install "django~=${{ matrix.django-version }}.0"
             pip check # fail if this test-reqs/Django combination is broken

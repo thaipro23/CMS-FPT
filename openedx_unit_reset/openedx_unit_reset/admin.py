@@ -60,7 +60,6 @@ class UnitResetGradeReconciliationAdmin(admin.ModelAdmin):
     )
 
 
-
 @admin.register(UnitQuizTimerConfig)
 class UnitQuizTimerConfigAdmin(admin.ModelAdmin):
     list_display = (

@@ -104,77 +104,8 @@ _VIDEO_FIELD_NAMES = (
 )
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 @csrf_exempt
-
-
-
-
 @csrf_exempt
-
 def health(request):
     return _json_response({
         'status': 'ok',
@@ -184,7 +115,6 @@ def health(request):
         'publish_implementation': 'content_libraries_v2_python_api',
         'stub_publish': False,
     })
-
 
 
 def _b64url_json(data: dict) -> str:
@@ -259,6 +189,7 @@ def _user_in_ai_admin_group(user) -> bool:
         return bool(user.groups.filter(name__in=group_names).exists())
     except Exception:
         return False
+
 
 def _cms_user_payload(request, course_id: str | None = None) -> dict[str, Any]:
     user = getattr(request, 'user', None)
@@ -542,8 +473,6 @@ def _absolute_url(request, url: str) -> str:
     return request.build_absolute_uri(url)
 
 
-
-
 def _filename_from_asset_url(url: str) -> str:
     clean = unquote((url or '').split('?', 1)[0].split('#', 1)[0].rstrip('/'))
     if 'block@' in clean:
@@ -597,6 +526,7 @@ def _download_asset_payload(request, url: str, max_bytes: int = 15 * 1024 * 1024
         }
     except Exception as exc:
         return {'download_error': str(exc)}
+
 
 def _assets_from_block(request, block: Any, raw_content: str) -> list[dict]:
     assets: list[dict] = []
@@ -665,50 +595,16 @@ def _as_draft_key(key: Any) -> Any:
     return key
 
 
-
-
-
 # ---------------------------------------------------------------------------
 # v25.9.16.3.0 Academic runtime APIs: enrollment/progress/grade batch APIs
 # ---------------------------------------------------------------------------
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 @csrf_exempt
-
-
-
-
-
 @csrf_exempt
-
-
 @csrf_exempt
-
-
 @csrf_exempt
-
-
 @csrf_exempt
-
 def _usage_key_from_value(value: Any) -> Any | None:
     """Normalize a create_child return value into an Open edX UsageKey when possible.
 
@@ -756,8 +652,6 @@ def _children_locations(block: Any) -> list[Any]:
     return list(children)
 
 
-
-
 def _try_save_unit_quiz_timer_config(course_id: str, leaf_unit_node_id: str, created_nodes: list[dict], quiz_title: str, unit_title: str, metadata: dict, user: Any) -> dict:
     """Best-effort write into openedx_unit_reset if that plugin is installed.
 
@@ -792,11 +686,18 @@ def _try_save_unit_quiz_timer_config(course_id: str, leaf_unit_node_id: str, cre
             lock_after_timeout=timer.get('lock_after_timeout', True),
             native_timed_exam=False,
             actor=getattr(user, 'username', '') or str(getattr(user, 'id', '') or ''),
-            metadata_json={'source': 'ai_connector_create_quiz_node', 'quiz_title': quiz_title, 'metadata': metadata or {}},
+            metadata_json={
+                'source': 'ai_connector_create_quiz_node',
+                'quiz_title': quiz_title,
+                'metadata': metadata,
+                'assessment_type': metadata.get('assessment_type', 'quiz'),
+                'retake_cooldown_base': timer.get('retake_cooldown_base', 'expires_at'),
+            },
         )
         return {'enabled': True, 'status': 'saved', **(result or {})}
     except Exception as exc:
         return {'enabled': True, 'status': 'save_failed', 'manual_lms_config_required': True, 'error': str(exc)}
+
 
 def _block_to_payload(request, block: Any, parent: Any | None = None) -> dict:
     block_id = _block_id(block)
@@ -981,10 +882,10 @@ def studio_course_content(request, course_id: str):
     })
 
 
-
 # ---------------------------------------------------------------------------
 # v25.9.14.3 CMS Quiz Node Creator
 # ---------------------------------------------------------------------------
+
 
 def _normalize_xblock_title(value: str | None, fallback: str, max_len: int = 120) -> str:
     text = ' '.join(str(value or '').split()).strip()
@@ -1173,8 +1074,6 @@ def _update_created_block_fields(store: Any, block: Any, user: Any, fields: dict
         raise RuntimeError(f'Tạo block xong nhưng update fields thất bại: {last_exc}') from last_exc
 
 
-
-
 def _course_quiz_policy_snapshot(course_block: Any) -> dict[str, Any]:
     """Return normalized course-wide Problem defaults shown in Advanced Settings."""
     raw_max_attempts = getattr(course_block, 'max_attempts', None)
@@ -1226,6 +1125,7 @@ def _ensure_course_quiz_policy(store: Any, course_id: str, user: Any) -> dict[st
         'advanced_settings_path': f'/authoring/course/{normalized_course_id}/settings/advanced',
         'message': 'Đã đặt Maximum Attempts = 1 và Show Answer = Never cho toàn Course.',
     }
+
 
 def _resolve_created_child_block(
     store: Any,
@@ -1541,7 +1441,6 @@ def create_quiz_node(request, course_id: str):
         )
 
 
-
 @csrf_exempt
 def delete_quiz_node(request, course_id: str):
     """Best-effort rollback for Quiz nodes created by AI Server.
@@ -1602,10 +1501,10 @@ def delete_quiz_node(request, course_id: str):
         return _connector_error(_message_from_exception(exc, 'Xóa Quiz node trong CMS thất bại'), status=502, code='openedx_quiz_node_delete_failed', detail=_exception_detail(exc, 'delete_quiz_node'))
 
 
-
 # ---------------------------------------------------------------------------
 # v25.9.14.6 Native Ulmo ItemBank Auto Insert
 # ---------------------------------------------------------------------------
+
 
 def _field_value(block: Any, name: str, default: Any = None) -> Any:
     try:
@@ -2529,8 +2428,6 @@ def _canonicalize_existing_library_key(library_meta: Any, fallback_key: str) -> 
     return _canonical_library_key_from_metadata(_metadata_obj_to_dict(library_meta), fallback_key)
 
 
-
-
 def _course_code_from_id(course_id: str) -> str:
     if course_id.startswith('course-v1:') and '+' in course_id:
         parts = course_id.split(':', 1)[1].split('+')
@@ -2595,6 +2492,7 @@ def _tag_value_from_metadata(course_id: str, metadata: dict, tag_names: list | N
     other_tags = [item for item in extras if not item.lower().startswith('family:') and item.lower() != 'generated']
     tags = [*base_tags, *family_tags, 'generated', *other_tags]
     return _dedupe_tags(tags)[:6]
+
 
 def _ensure_ai_tag_taxonomy(course_id: str, metadata: dict | None = None):
     """Return/create the free-text taxonomy used for AI Learning Check tags.
@@ -2926,6 +2824,7 @@ def _request_publish_user(request):
     except Exception as exc:
         raise RuntimeError('Không đọc được Studio user để publish Library.') from exc
 
+
 def _call_publish_component_changes(publish_component_changes, usage_key, user):
     """Publish one Library component across Open edX release signature variants.
 
@@ -2997,7 +2896,6 @@ def _call_publish_changes(publish_changes, locator, user):
         'Không gọi được publish_changes với các chữ ký tương thích. ' +
         json.dumps(attempts, ensure_ascii=False, default=str)
     )
-
 
 
 def _is_publish_log_missing_error(exc: Exception) -> bool:
@@ -3197,6 +3095,7 @@ def _publish_library_drafts_without_post_tasks(library_key, user_id: int | None)
         'post_publish_events': event_result,
         'library_ui_verification': verification,
     }
+
 
 def _ensure_content_library_v2(request, course_id: str, display_name: str, library_key: str | None, metadata: dict | None = None) -> dict:
     metadata = metadata or {}
@@ -3406,7 +3305,6 @@ def _import_problem_olx_v2(request, course_id: str, library_key: str, display_na
         'stub': False,
         'user_id': user_id,
     }
-
 
 
 def _infer_difficulty_from_library_key(library_key: str) -> str:
@@ -3942,6 +3840,7 @@ def delete_library_problem(request, library_key: str):
         })
     except Exception as exc:
         return _connector_error(_message_from_exception(exc, 'Xóa component Library thất bại'), status=502, code='openedx_library_delete_failed', detail=_exception_detail(exc, 'delete_library_problem'))
+
 
 @csrf_exempt
 def publish_diagnostics(request):
