@@ -1,5 +1,9 @@
 # CMS-FPT — snapshot nguồn
 
+**28/12/2026 (VN) · build/production-ulmo** · [Chặn tự đăng ký LMS và Studio](ULMO5_FPT_CANDIDATE.md#public-registration). Cấu hình production trong `lms/envs/production.py` và `cms/envs/production.py`, kiểm tra tại `openedx/core/djangoapps/user_authn/views/register.py` trước khi xử lý biểu mẫu.
+
+Nền 761ee946c5. Đã thử riêng hàm POST với Django trên 5 đường dẫn cho mỗi ứng dụng, kiểm tra cú pháp và 68 test connector. Không thay đổi schema, job hoặc luồng SSO. Không đo tải vì kiểm tra cờ trước khi đọc dữ liệu. Chưa xác minh image hoặc production. Cần kiểm tra lại cấu hình sau khi render và chạy UAT.
+
 **26/12/2026 · build/production-ulmo** · [Ulmo.5, Tutor 21 và Learning](ULMO5_FPT_CANDIDATE.md) · [Connector 0.1.21, Quiz và Final](FPT_CMS_QUIZ_PERFORMANCE.md). Nguồn để build riêng, cần kiểm tra image và UAT trước triển khai. Các mốc cũ bên dưới dùng để đối chiếu.
 
 Đọc trực tiếp Git ngày **15/10/2026 (UTC)** trên `fpt-indigo-ui`, commit

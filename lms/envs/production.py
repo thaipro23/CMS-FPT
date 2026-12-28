@@ -400,6 +400,10 @@ ENTERPRISE_EXCLUDED_REGISTRATION_FIELDS = set(ENTERPRISE_EXCLUDED_REGISTRATION_F
 MIDDLEWARE.extend(_YAML_TOKENS.get('EXTRA_MIDDLEWARE_CLASSES', []))
 
 
+# FPT provisions accounts through administrative tools and the signed connector.
+ALLOW_PUBLIC_ACCOUNT_CREATION = False
+
+
 #######################################################################################################################
 #### DERIVE ANY DERIVED SETTINGS
 ####

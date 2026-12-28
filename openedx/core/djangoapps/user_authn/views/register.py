@@ -578,6 +578,11 @@ class RegistrationView(APIView):
                 address already exists
             HttpResponse: 403 operation not allowed
         """
+        # A disabled deployment policy takes precedence over per-site settings.
+        # Reject before validation, duplicate checks, filters or account writes.
+        if not getattr(settings, 'ALLOW_PUBLIC_ACCOUNT_CREATION', True):
+            return JsonResponse({'error_code': 'registration-disabled'}, status=403)
+
         should_be_rate_limited = getattr(request, 'limited', False)
         if should_be_rate_limited:
             return JsonResponse({'error_code': 'forbidden-request'}, status=403)
