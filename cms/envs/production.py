@@ -310,6 +310,10 @@ if CUSTOM_COURSES_EDX:
 MIDDLEWARE.extend(EXTRA_MIDDLEWARE_CLASSES)
 
 
+# FPT provisions accounts through administrative tools and the signed connector.
+ALLOW_PUBLIC_ACCOUNT_CREATION = False
+
+
 #######################################################################################################################
 #### DERIVE ANY DERIVED SETTINGS
 ####

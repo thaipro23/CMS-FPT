@@ -111,6 +111,19 @@ class RegistrationViewValidationErrorTest(
         super().setUp()
         self.url = reverse("user_api_registration")
 
+    @override_settings(ALLOW_PUBLIC_ACCOUNT_CREATION=False)
+    def test_disabled_registration_rejects_all_routes_before_validation(self):
+        """Even a permissive site cannot re-enable the public API."""
+        with mock.patch('openedx.core.djangoapps.user_authn.views.register.create_account_with_params') as create:
+            for route in (
+                'create_account', 'user_api_registration', 'user_api_registration_legacy',
+                'user_api_registration_v2', 'user_api_registration_v2_legacy',
+            ):
+                response = self.client.post(reverse(route), {'email': self.EMAIL})
+                assert response.status_code == 403, route
+                assert response.json()['error_code'] == 'registration-disabled'
+            create.assert_not_called()
+
     @mock.patch.dict(settings.FEATURES, {
         "ENABLE_THIRD_PARTY_AUTH": True,
     })
