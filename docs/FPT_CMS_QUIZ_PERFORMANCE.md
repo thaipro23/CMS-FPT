@@ -26,3 +26,9 @@ Chạy `python -m pytest -q openedx_connector_plugin/tests`. Các ca dùng kho g
 1. Build image Open edX với connector từ kho này. Đợi toàn bộ pod CMS dùng bản mới trước khi cập nhật Dash. Không đổi schema hay dung lượng ổ đĩa.
 2. Thử bộ có ảnh, bộ có câu đã xác minh, bộ có thay đổi nháp và bộ bị ngắt giữa chừng. Đối chiếu mã, ảnh và số câu với Library. Tạo 12 Quiz từ 1.200 câu, sau đó tạo Final từ cùng nguồn. Kiểm tra số câu rút, timer, quyền truy cập và thời gian từng lệnh ghi.
 3. Có thể tắt xác minh nhóm bằng `AI_CONNECTOR_RELEASE_BATCH_VERIFY=false` và tắt gom ghi bằng `AI_CONNECTOR_QUIZ_BULK=false`. Áp dụng đồng nhất trên các pod CMS. Đợi các job kết thúc trước khi quay về image cũ, tránh phối hợp hai phiên bản trong một lần ghi.
+
+## Đọc điểm Quiz và Final từ Connector 0.1.22
+
+Khi đã đọc đủ cấu trúc khóa học, Connector giữ nguyên điểm tổng hợp hợp lệ (kể cả 0). Nếu mọi phần có câu hỏi đã đủ điểm, bước lấy điểm thành phần bỏ qua truy vấn StudentModule. Với lớp thiếu điểm, Connector đọc lựa chọn đã lưu của các ngân hàng liên quan, lấy hợp các câu cần thiết theo lô và kiểm tra riêng từng sinh viên. Thiếu lựa chọn sau reset hoặc thiếu điểm của câu được chọn sẽ chặn tính điểm dự phòng cho phần đó. Khi cấu trúc thiếu, Connector vẫn tìm điểm ngoài bản đồ câu hỏi.
+
+Luồng tính tiến độ chính thức giữ nguyên. Cần build image Open edX và cập nhật LMS cùng các dịch vụ dùng chung image. Không đổi API Dash, schema hay MFE. Kiểm tra sau rollout bằng cách so sánh cùng lớp trước và sau cập nhật, gồm điểm 0, chưa nộp, Final, reset, điểm tổng và tiến độ. Đo thời gian class-analytics riêng với lớp đã đủ điểm và lớp thiếu điểm.

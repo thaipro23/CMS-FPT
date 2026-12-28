@@ -155,8 +155,8 @@ import importlib.metadata as metadata
 import os
 expected = os.environ["UNIT_RESET_EXPECTED_VERSION"]
 connector = metadata.version("openedx-ai-connector")
-if connector != "0.1.21":
-    raise SystemExit(f"openedx-ai-connector version mismatch: expected 0.1.21, got {connector}")
+if connector != "0.1.22":
+    raise SystemExit(f"openedx-ai-connector version mismatch: expected 0.1.22, got {connector}")
 actual = metadata.version("openedx-unit-reset")
 if actual != expected:
     raise SystemExit(f"openedx-unit-reset version mismatch: expected {expected}, got {actual}")

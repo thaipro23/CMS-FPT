@@ -1485,7 +1485,25 @@ def _component_grade_snapshot(course_key: Any, users: list[Any]) -> dict[int, li
     # Student Progress useful without fabricating a score when Open edX really
     # has no saved grade state.
     try:
-        fallback = _student_module_problem_grade_snapshot(course_key, users)
+        # Prune only with a complete traversal. Include every mapped subsection,
+        # even when it is not named Quiz/Final or is absent from the outline.
+        missing = None
+        candidates = users
+        mapping = course_index.get('problem_to_subsection') or {}
+        if course_index.get('assessment_plan_complete') is True and mapping:
+            sections = {_safe_str(group['key']) for group in mapping.values()}
+            missing = {}
+            candidates = []
+            for user in users:
+                uid = getattr(user, 'id', None)
+                if uid is None:
+                    continue
+                known = {item['key'] for item in result.get(uid, []) if item.get('percent') is not None}
+                needed = sections - known
+                if needed:
+                    missing[uid] = needed
+                    candidates.append(user)
+        fallback = _student_module_problem_grade_snapshot(course_key, candidates, missing) if candidates else {}
         for uid, items in fallback.items():
             merged = {
                 _safe_str(item.get('usage_key') or item.get('key')): item
@@ -1529,26 +1547,31 @@ def _subsection_problem_index(course_key: Any) -> dict[str, dict[str, Any]]:
     }
 
 
-def _stored_itembank_grade_scope(course_key: Any, user_ids: list, problem_rows: list, index: dict, StudentModule: Any) -> dict:
+def _stored_itembank_grade_scope(course_key: Any, user_ids: list, index: dict, StudentModule: Any, bank_sections: dict, missing: dict | None) -> dict:
     """Read persisted selections; never promote stale/incomplete random scores."""
     banks = index.get('itembanks') or {}
     problem_banks = index.get('problem_to_itembank') or {}
     if not banks:
         return {}
+    targets = {
+        key: [uid for uid in user_ids if missing is None or bank_sections[key] & missing[uid]]
+        for key in bank_sections
+    }
+    targets = {key: ids for key, ids in targets.items() if ids}
+    if not targets:
+        return {}
     state_rows = StudentModule.objects.filter(
-        course_id=course_key, student_id__in=user_ids, module_state_key__in=list(banks),
-    )
+        course_id=course_key, student_id__in=user_ids, module_state_key__in=list(targets),
+    ).only('student_id', 'module_state_key', 'state')
     states = {(int(row.student_id), _safe_str(row.module_state_key)): row.state for row in state_rows}
-    scored = set()
-    for row in problem_rows:
-        try:
-            if row.grade is not None and row.max_grade is not None and float(row.max_grade) > 0:
-                scored.add((int(row.student_id), _safe_str(row.module_state_key)))
-        except (TypeError, ValueError):
-            continue
+    by_child = {}
+    for key, metadata in problem_banks.items():
+        by_child.setdefault((metadata['key'], metadata['selected_child']), set()).add(key)
     scopes = {}
-    for uid in user_ids:
-        for bank_key, bank in banks.items():
+    for bank_key, ids in targets.items():
+        bank = banks[bank_key]
+        children = set(bank['children'])
+        for uid in ids:
             identity = (int(uid), bank_key)
             scopes[identity] = None
             try:
@@ -1557,7 +1580,6 @@ def _stored_itembank_grade_scope(course_key: Any, user_ids: list, problem_rows: 
                 selected = state.get('selected') if isinstance(state, dict) else None
                 if not isinstance(selected, list):
                     continue
-                children = set(bank['children'])
                 count = int(bank['max_count'])
                 target = len(children) if count < 0 else min(count, len(children))
                 keys = []
@@ -1567,19 +1589,15 @@ def _stored_itembank_grade_scope(course_key: Any, user_ids: list, problem_rows: 
                     keys.append(_safe_str(course_key.make_usage_key(*entry)))
                 if len(keys) != target or len(set(keys)) != len(keys) or not set(keys).issubset(children):
                     continue
-                selected_problems = {
-                    key for key, metadata in problem_banks.items()
-                    if metadata['key'] == bank_key and metadata['selected_child'] in keys
+                scopes[identity] = {
+                    problem for child in keys for problem in by_child.get((bank_key, child), ())
                 }
-                if not all((int(uid), key) in scored for key in selected_problems):
-                    continue
-                scopes[identity] = selected_problems
             except (AttributeError, KeyError, TypeError, ValueError):
                 continue
     return scopes
 
 
-def _student_module_problem_grade_snapshot(course_key: Any, users: list[Any]) -> dict[int, list[dict[str, Any]]]:
+def _student_module_problem_grade_snapshot(course_key: Any, users: list[Any], missing: dict | None = None) -> dict[int, list[dict[str, Any]]]:
     """Fallback component grades from StudentModule problem grade/max_grade."""
     result: dict[int, list[dict[str, Any]]] = {}
     if not course_key or not users:
@@ -1589,18 +1607,45 @@ def _student_module_problem_grade_snapshot(course_key: Any, users: list[Any]) ->
         if StudentModule is None:
             return result
         user_ids = [getattr(user, 'id', None) for user in users if getattr(user, 'id', None) is not None]
-        rows = list(StudentModule.objects.filter(course_id=course_key, student_id__in=user_ids, module_type='problem'))
     except Exception:
         return result
-    problem_index = _subsection_problem_index(course_key)
     course_index = _course_learning_index(course_key)
+    problem_index = course_index.get('problem_to_subsection') or {}
     problem_banks = course_index.get('problem_to_itembank') or {}
-    scopes = _stored_itembank_grade_scope(course_key, user_ids, rows, course_index, StudentModule)
-    blocked_subsections = {
-        (int(uid), _safe_str((problem_index.get(key) or {}).get('key')))
-        for uid in user_ids for key, metadata in problem_banks.items()
-        if scopes.get((int(uid), metadata['key'])) is None
-    }
+    bank_sections = {}
+    for key, metadata in problem_banks.items():
+        section = _safe_str((problem_index.get(key) or {}).get('key'))
+        bank_sections.setdefault(metadata['key'], set()).add(section)
+    scopes = _stored_itembank_grade_scope(course_key, user_ids, course_index, StudentModule, bank_sections, missing)
+    filters = {}
+    if missing is not None:
+        # A single bounded batch query. Check each learner's own scope again
+        # below, since selections and missing subsections may differ.
+        needed = set().union(*missing.values())
+        keys = {
+            key for key, group in problem_index.items()
+            if key not in problem_banks and _safe_str(group['key']) in needed
+        }
+        for selected in scopes.values():
+            if selected:
+                keys.update(selected)
+        if not keys:
+            return result
+        filters['module_state_key__in'] = sorted(keys)
+    rows = list(StudentModule.objects.filter(
+        course_id=course_key, student_id__in=user_ids, module_type='problem', **filters,
+    ).only('student_id', 'module_state_key', 'grade', 'max_grade', 'modified'))
+    scored = set()
+    for row in rows:
+        try:
+            if row.grade is not None and row.max_grade is not None and float(row.max_grade) > 0:
+                scored.add((int(row.student_id), _safe_str(row.module_state_key)))
+        except (TypeError, ValueError):
+            continue
+    blocked_subsections = set()
+    for (uid, bank_key), selected in scopes.items():
+        if selected is None or not all((uid, key) in scored for key in selected):
+            blocked_subsections.update((uid, section) for section in bank_sections[bank_key])
     buckets: dict[tuple[int, str], dict[str, Any]] = {}
     for row in rows:
         try:
@@ -1616,6 +1661,8 @@ def _student_module_problem_grade_snapshot(course_key: Any, users: list[Any]) ->
             earned = float(grade)
             group = problem_index.get(problem_key) or {'key': problem_key or 'problem_grade', 'name': problem_key or 'Problem grades', 'category': 'problem'}
             bucket_key = (uid, _safe_str(group.get('key') or group.get('name')))
+            if missing is not None and bucket_key[1] not in missing.get(uid, ()):
+                continue
             if bucket_key in blocked_subsections:
                 continue
             bank = problem_banks.get(problem_key)
