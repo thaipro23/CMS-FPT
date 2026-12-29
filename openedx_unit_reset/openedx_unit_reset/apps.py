@@ -15,6 +15,15 @@ class UnitResetConfig(AppConfig):
 
     def ready(self):
         from django.conf import settings
+
+        if self.apps.is_installed('cms.djangoapps.contentstore'):
+            from openedx_events.content_authoring.signals import COURSE_RERUN_COMPLETED
+            from .rerun import on_course_rerun
+
+            COURSE_RERUN_COMPLETED.connect(
+                on_course_rerun, dispatch_uid='openedx_unit_reset.copy_rerun_timers',
+            )
+
         if not getattr(settings, 'UNIT_RESET_QUIZ_ANALYTICS_ENABLED', True):
             return
         try:

@@ -1,5 +1,9 @@
 # CMS-FPT — snapshot nguồn
 
+**29/12/2026 (VN) · fix/ulmo-rerun-quiz-timers → build/production-ulmo**, nền `0e9d5bee41`. Unit Reset 0.4.21 sao chép timer riêng khi Studio Re-run. [Phạm vi và UAT](FPT_CMS_QUIZ_PERFORMANCE.md#rerun-timers). Không thay schema, MFE, Dash hoặc dữ liệu người học.
+
+Django 4.2, Python 3.12, Studio mô phỏng. Từ `openedx_unit_reset` chạy `python -m pytest -c /dev/null --rootdir=. --confcutdir=. tests --ignore=tests/analytics` (55 đạt, 3 ca khóa dòng bỏ qua trên SQLite), chạy riêng `tests/analytics` (4 đạt). PostgreSQL 16.2 tạm, chạy `tests/test_rerun_timers.py tests/test_reset_row_locks.py` (12 đạt, gồm ba ca khóa dòng). Ruff E9,F đạt trên tệp sửa, toàn plugin còn F401 cũ trong test_reset_runtime.py. Chưa thử Studio, MySQL, broker hoặc image thực, chưa đo tải hay triển khai production.
+
 **28/12/2026 (VN) · build/production-ulmo** · [Chặn tự đăng ký LMS và Studio](ULMO5_FPT_CANDIDATE.md#public-registration). Cấu hình production trong `lms/envs/production.py` và `cms/envs/production.py`, kiểm tra tại `openedx/core/djangoapps/user_authn/views/register.py` trước khi xử lý biểu mẫu.
 
 Nền 761ee946c5. Đã thử riêng hàm POST với Django trên 5 đường dẫn cho mỗi ứng dụng, kiểm tra cú pháp và 68 test connector. Không thay đổi schema, job hoặc luồng SSO. Không đo tải vì kiểm tra cờ trước khi đọc dữ liệu. Chưa xác minh image hoặc production. Cần kiểm tra lại cấu hình sau khi render và chạy UAT.

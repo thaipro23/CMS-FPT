@@ -1,5 +1,15 @@
 # Studio với bộ đề lớn
 
+<a id="rerun-timers"></a>
+## Studio Re-run và cấu hình từng Unit · 29/12/2026
+
+Unit Reset 0.4.21 xử lý `COURSE_RERUN_COMPLETED` trong CMS worker. Sự kiện chỉ chứa khóa đích. Plugin lấy khóa nguồn từ `CourseRerunState` thành công, đối chiếu mã vertical do split store giữ lại và tìm sequential hiện tại. Không khớp theo tên bài.
+
+- Mỗi Unit còn tồn tại có timer riêng đang bật sẽ giữ thời lượng, thời gian chờ, mốc tính chờ, loại bài và hai cờ tự nộp, khóa khi hết giờ. Giữ nguyên chính sách LMS hiện có, trong đó API luôn trả tự nộp bật. Không tạo mặc định cho bài thiếu timer hoặc timer tắt. Native Timed Exam do Studio quản lý.
+- Không ghi đè cấu hình khóa đích kể cả cấu hình đã tắt. Không chép phiên, điểm, câu trả lời, mã instance, mapping hoặc lịch sử Dash. Trên khóa mới Dash chưa quản lý, kiểm tra Studio trước khi tạo thêm để tránh trùng. Nếu thay bài thì xóa đúng bài sao chép trên Studio, nhập Course ID mới và lưu mapping trên Dash. Với bài Dash đã quản lý, dùng Khôi phục từ lịch sử của chính khóa đó.
+- Dùng image openedx mới cho CMS và worker, đồng nhất LMS và worker theo quy trình phát hành. Không cần build MFE, migration hoặc tăng tài nguyên. Chỉ áp dụng cho Re-run sau khi triển khai. Kiểm tra log `Quiz timers rerun` và số bài bỏ qua. Lỗi sao chép chỉ tạo tác vụ khôi phục timer sau 30 giây, tối đa ba lượt kể cả hai lần retry. Nếu hết lượt, kiểm tra broker, bảng cấu hình và trạng thái khóa trước khi gọi lại `copy_for_rerun(CourseKey.from_string(course_id))` trong Django shell của CMS với đúng khóa đích. Không cần tạo lại khóa.
+- UAT trên khóa thử có Quiz 15 phút, Final 60 phút, một bài không giới hạn và một bài đã xóa. So sánh từng Unit, thử hết giờ và thời điểm làm lại bằng tài khoản thử. Sửa riêng một timer đích, gọi lại hàm khôi phục và kiểm tra giá trị mới được giữ. Xác nhận không có phiên từ khóa gốc. Khi quay lại image cũ, dừng tác vụ khôi phục trước. Các bản ghi đã chép vẫn còn.
+
 ## Khi thêm nhóm câu 1/1 bị timeout · 26/12/2026
 
 Một nhóm có thể chứa 100 ứng viên. Trước đây Studio ghi tuần tự từng đợt 5 câu nhưng giữ kết nối HTTP đến khi hoàn tất cả nhóm. Khi Studio trả `quiz_chunks_v1`, mỗi yêu cầu mới chỉ đồng bộ tối đa 5 câu. Dash gửi kế hoạch đầy đủ và vị trí tiếp theo. Mỗi lần ghi tiếp phải thuộc đúng Unit, Problem Bank và danh sách câu con đã xác nhận. Chỉ đợt đầu dọn dữ liệu cũ. Chỉ xác nhận thành công sau khi kiểm tra toàn bộ ứng viên, Library và số câu rút.

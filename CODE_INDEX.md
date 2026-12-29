@@ -1,5 +1,7 @@
 # CMS-FPT — bản đồ mã nguồn
 
+**29/12/2026 · Unit Reset 0.4.21** · [Re-run Quiz và Final Test](openedx_unit_reset/openedx_unit_reset/rerun.py) được đăng ký trong [apps.py](openedx_unit_reset/openedx_unit_reset/apps.py).
+
 **28/12/2026 (VN) · build/production-ulmo** · [Chặn tự đăng ký LMS và Studio](docs/ULMO5_FPT_CANDIDATE.md#public-registration). Cấu hình production trong `lms/envs/production.py` và `cms/envs/production.py`, kiểm tra tại `openedx/core/djangoapps/user_authn/views/register.py` trước khi xử lý biểu mẫu.
 
 **26/12/2026 · build/production-ulmo** · [Ulmo.5, Tutor 21 và Learning](docs/ULMO5_FPT_CANDIDATE.md) · [Connector 0.1.21, Quiz và Final](docs/FPT_CMS_QUIZ_PERFORMANCE.md). Nguồn để build riêng, cần kiểm tra image và UAT trước triển khai. Các mốc cũ bên dưới dùng để đối chiếu.
