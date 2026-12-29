@@ -1,5 +1,9 @@
 # CMS-FPT — snapshot nguồn
 
+**28/12/2026 (VN) · Ulmo.5** · Kiểm tra image MFE đã build bằng `bash scripts/fpt-ui-verify-mfe.sh "$MFE_IMAGE"`. Quy tắc kiểm tra JS, CSS và tài nguyên nằm ở `scripts/fpt-verify-mfe-assets.py`.
+
+Nền 0e9d5bee41. Thay hai dấu hiệu CSS đã lỗi thời bằng màu nền, bố cục và nút SSO thực tế trong authn.patch. Kiểm tra tệp đóng gói, bỏ qua source map. Đã chạy unittest, ShellCheck và thử quy trình với Docker mô phỏng. Chưa kiểm tra image thật hoặc trình duyệt. Không thay đổi mã chạy của MFE, dữ liệu hay cấu hình cluster. Cần kiểm tra đúng tag và UAT trước khi push.
+
 **28/12/2026 (VN) · build/production-ulmo** · [Chặn tự đăng ký LMS và Studio](ULMO5_FPT_CANDIDATE.md#public-registration). Cấu hình production trong `lms/envs/production.py` và `cms/envs/production.py`, kiểm tra tại `openedx/core/djangoapps/user_authn/views/register.py` trước khi xử lý biểu mẫu.
 
 Nền 761ee946c5. Đã thử riêng hàm POST với Django trên 5 đường dẫn cho mỗi ứng dụng, kiểm tra cú pháp và 68 test connector. Không thay đổi schema, job hoặc luồng SSO. Không đo tải vì kiểm tra cờ trước khi đọc dữ liệu. Chưa xác minh image hoặc production. Cần kiểm tra lại cấu hình sau khi render và chạy UAT.
