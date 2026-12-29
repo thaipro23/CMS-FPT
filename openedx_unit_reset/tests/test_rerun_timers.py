@@ -175,6 +175,7 @@ class RerunTests(unittest.TestCase):
     def test_database_conflict_is_atomic_and_replay_fills_only_missing(self):
         self.add('first')
         self.add('second')
+
         # Simulate another worker creating a custom timer after the initial read.
         def concurrent_write(unit):
             if unit.block_id == 'second':

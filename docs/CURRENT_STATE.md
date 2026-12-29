@@ -1,8 +1,14 @@
 # CMS-FPT — snapshot nguồn
 
-**29/12/2026 (VN) · fix/ulmo-rerun-quiz-timers → build/production-ulmo**, nền `0e9d5bee41`. Unit Reset 0.4.21 sao chép timer riêng khi Studio Re-run. [Phạm vi và UAT](FPT_CMS_QUIZ_PERFORMANCE.md#rerun-timers). Không thay schema, MFE, Dash hoặc dữ liệu người học.
+**29/12/2026 (VN) · fix/ulmo-rerun-quiz-timers → build/production-ulmo**, nền `0e9d5bee41`, tích hợp #10 và #11 tại `1d251f1c9c`. Unit Reset 0.4.21 sao chép timer riêng khi Studio Re-run. [Phạm vi và UAT](FPT_CMS_QUIZ_PERFORMANCE.md#rerun-timers). Không thay schema, MFE, Dash hoặc dữ liệu người học.
 
-Django 4.2, Python 3.12, Studio mô phỏng. Từ `openedx_unit_reset` chạy `python -m pytest -c /dev/null --rootdir=. --confcutdir=. tests --ignore=tests/analytics` (55 đạt, 3 ca khóa dòng bỏ qua trên SQLite), chạy riêng `tests/analytics` (4 đạt). PostgreSQL 16.2 tạm, chạy `tests/test_rerun_timers.py tests/test_reset_row_locks.py` (12 đạt, gồm ba ca khóa dòng). Ruff E9,F đạt trên tệp sửa, toàn plugin còn F401 cũ trong test_reset_runtime.py. Chưa thử Studio, MySQL, broker hoặc image thực, chưa đo tải hay triển khai production.
+Django 4.2, Python 3.12, Studio mô phỏng. Từ `openedx_unit_reset` chạy `python -m pytest -c /dev/null --rootdir=. --confcutdir=. tests --ignore=tests/analytics` (55 đạt, 3 ca khóa dòng bỏ qua trên SQLite), chạy riêng `tests/analytics` (4 đạt). PostgreSQL 16.2 tạm, chạy `tests/test_rerun_timers.py tests/test_reset_row_locks.py` (12 đạt, gồm ba ca khóa dòng). Đã sửa E306 trong test và kiểm tra lại pycodestyle. Ruff E9,F đạt trên tệp sửa, toàn plugin còn F401 cũ trong test_reset_runtime.py. Chưa thử Studio, MySQL, broker hoặc image thực, chưa đo tải hay triển khai production.
+
+**29/12/2026 (VN) · perf/ulmo-quiz-final-grade-recovery → build/production-ulmo** · Tích hợp [Connector 0.1.22](FPT_CMS_QUIZ_PERFORMANCE.md) trên nền `46040e0279`. Giữ kiểm tra image của #10. Đã chạy 73 kiểm thử Connector với dữ liệu mô phỏng và kiểm tra cú pháp build. Chưa đo trên lớp thật hay triển khai image. Kiểm tra điểm tổng hợp, phần thiếu, reset, điểm 0 và thời gian truy vấn trên lớp thử trước rollout.
+
+**28/12/2026 (VN) · Ulmo.5** · Kiểm tra image MFE đã build bằng `bash scripts/fpt-ui-verify-mfe.sh "$MFE_IMAGE"`. Quy tắc kiểm tra JS, CSS và tài nguyên nằm ở `scripts/fpt-verify-mfe-assets.py`.
+
+Nền 0e9d5bee41. Thay hai dấu hiệu CSS đã lỗi thời bằng màu nền, bố cục và nút SSO thực tế trong authn.patch. Kiểm tra tệp đóng gói, bỏ qua source map. Đã chạy unittest, ShellCheck và thử quy trình với Docker mô phỏng. Chưa kiểm tra image thật hoặc trình duyệt. Không thay đổi mã chạy của MFE, dữ liệu hay cấu hình cluster. Cần kiểm tra đúng tag và UAT trước khi push.
 
 **28/12/2026 (VN) · build/production-ulmo** · [Chặn tự đăng ký LMS và Studio](ULMO5_FPT_CANDIDATE.md#public-registration). Cấu hình production trong `lms/envs/production.py` và `cms/envs/production.py`, kiểm tra tại `openedx/core/djangoapps/user_authn/views/register.py` trước khi xử lý biểu mẫu.
 

@@ -19,12 +19,19 @@ class Rows:
         self.rows = rows
         self.bank_rows = bank_rows or []
         self.filter_calls = 0
+        self.calls = []
 
     def filter(self, **kwargs):
         self.filter_calls += 1
-        if 'module_state_key__in' in kwargs:
-            return self.bank_rows
-        return self.rows
+        self.calls.append(kwargs)
+        if 'user_id__in' in kwargs:
+            return self.rows
+        rows = self.rows if 'module_type' in kwargs else self.bank_rows
+        keys = kwargs.get('module_state_key__in')
+        return SimpleNamespace(only=lambda *fields: [
+            row for row in rows if row.student_id in kwargs['student_id__in']
+            and (keys is None or row.module_state_key in keys)
+        ])
 
 
 def subsection(key, earned=10, possible=10, user_id=1, name=None):
@@ -73,7 +80,7 @@ class ComponentGradeRecoveryTests(unittest.TestCase):
         self.assertNotIn('problem-6', index['problem_to_itembank'])
         self.assertEqual(index['problem_to_subsection']['problem-5']['key'], 'sequence')
 
-    def collect(self, persistent_rows, problem_rows, *, persistent_available=True, planned=None, selection=None, itembank=False):
+    def collect(self, persistent_rows, problem_rows, *, persistent_available=True, planned=None, selection=None, itembank=False, complete=False, users=(1,), large=False):
         tree = ast.parse(SOURCE.read_text(encoding='utf-8'))
         names = {
             '_component_grade_snapshot', '_student_module_problem_grade_snapshot',
@@ -83,6 +90,10 @@ class ComponentGradeRecoveryTests(unittest.TestCase):
         bank_rows = [] if selection is None else [SimpleNamespace(
             student_id=1, module_state_key='bank-5', state=json.dumps({'selected': selection}),
         )]
+        if isinstance(selection, dict):
+            bank_rows = [SimpleNamespace(student_id=uid, module_state_key='bank-5',
+                                         state=json.dumps({'selected': keys}))
+                         for uid, keys in selection.items()]
         functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
         index = {
             'display_names': {'quiz-1': 'Quiz 1', 'quiz-5': 'Quiz 5', 'quiz-6': 'Quiz 6'},
@@ -99,6 +110,10 @@ class ComponentGradeRecoveryTests(unittest.TestCase):
                 for key in ['problem-5', 'problem-old']
             }
             index['problem_to_subsection']['problem-old'] = index['problem_to_subsection']['problem-5']
+        index['assessment_plan_complete'] = complete
+        if large:
+            for i in range(2400):
+                index['problem_to_subsection'][f'q{i}'] = {'key': 'final', 'name': 'Final test'}
         persistent_manager = Rows(persistent_rows)
         problem_manager = Rows(problem_rows, bank_rows)
         persistent_model = SimpleNamespace(objects=persistent_manager) if persistent_available else None
@@ -115,10 +130,54 @@ class ComponentGradeRecoveryTests(unittest.TestCase):
         }
         exec(compile(ast.Module(body=functions, type_ignores=[]), str(SOURCE), 'exec'), namespace)
         course = SimpleNamespace(make_usage_key=lambda block_type, block_id: f'{block_type}-{block_id}')
-        result = namespace['_component_grade_snapshot'](course, [SimpleNamespace(id=1)])
+        result = namespace['_component_grade_snapshot'](course, [SimpleNamespace(id=u) for u in users])
+        self.calls = problem_manager.calls
+        self.results = result
         self.assertLessEqual(persistent_manager.filter_calls, 1)
-        self.assertGreaterEqual(problem_manager.filter_calls, 1)
+        if not complete:
+            self.assertGreaterEqual(problem_manager.filter_calls, 1)
         return {item['key']: item for item in result.get(1, [])}
+
+    def test_complete_batch_including_zero_skips_all_problem_and_selection_reads(self):
+        users = range(1, 101)
+        saved = [subsection(key, earned=0, user_id=u) for u in users
+                 for key in ('quiz-1', 'quiz-5', 'quiz-6', 'final')]
+        grades = self.collect(saved, [], complete=True, users=users, large=True, itembank=True)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(len(self.results), 100)
+        self.assertEqual(grades['final']['percent'], 0)
+
+    def test_only_missing_learner_and_selected_problem_read(self):
+        saved = [subsection(key, user_id=u) for u in (1, 2)
+                 for key in ('quiz-1', 'quiz-5', 'quiz-6', 'final') if (u, key) != (1, 'quiz-5')]
+        grades = self.collect(saved, [problem('problem-5'), problem('problem-old', earned=0)],
+                              complete=True, users=(1, 2), large=True, itembank=True,
+                              selection=[['problem', '5']])
+        self.assertEqual([c['student_id__in'] for c in self.calls], [[1], [1]])
+        self.assertEqual(self.calls[-1]['module_state_key__in'], ['problem-5'])
+        self.assertEqual(grades['quiz-5']['percent'], 100)
+
+    def test_batch_never_combines_two_learners_random_selections(self):
+        saved = [subsection(k, user_id=u) for u in (1, 2) for k in ('quiz-1', 'quiz-6')]
+        rows = [problem(k, earned=points, user_id=u) for u in (1, 2)
+                for k, points in [('problem-5', 0), ('problem-old', 10)]]
+        grades = self.collect(saved, rows, complete=True, users=(1, 2), itembank=True,
+                              selection={1: [['problem', '5']], 2: [['problem', 'old']]})
+        self.assertEqual(grades['quiz-5']['percent'], 0)
+        self.assertEqual(next(i for i in self.results[2] if i['key'] == 'quiz-5')['percent'], 100)
+        self.assertEqual(len(self.calls), 2)
+
+    def test_reset_without_selection_cannot_restore_old_points(self):
+        grades = self.collect([subsection('quiz-1'), subsection('quiz-6')],
+                              [problem('problem-5')], complete=True, itembank=True)
+        self.assertNotIn('quiz-5', grades)
+        self.assertEqual(len(self.calls), 1)
+        self.assertNotIn('module_type', self.calls[0])
+
+    def test_incomplete_outline_still_recovers_unmapped_grade(self):
+        grades = self.collect([subsection(k) for k in ('quiz-1', 'quiz-5', 'quiz-6')],
+                              [problem('unmapped')])
+        self.assertEqual(grades['unmapped']['percent'], 100)
 
     def test_partial_persistent_grades_do_not_hide_quiz_five_and_six(self):
         grades = self.collect(
