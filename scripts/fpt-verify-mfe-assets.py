@@ -1,4 +1,5 @@
 """Check local JS/CSS references in MFE image HTML; never accept HTML as a JS file."""
+import re
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
@@ -17,6 +18,27 @@ class AssetLinks(HTMLParser):
             self.links.append(('js', values['src']))
         if tag == 'link' and 'stylesheet' in (values.get('rel') or '').split():
             self.links.append(('css', values.get('href') or ''))
+
+
+def verify_authn(folder):
+    """Check the Ulmo layout in shipped CSS, ignoring comments and source maps."""
+    css = '\n'.join(path.read_text(encoding='utf-8') for path in folder.rglob('*.css'))
+    css = re.sub(r'/\*.*?\*/', '', css, flags=re.S)
+    if not re.search(r'--fpt-auth-brand\s*:\s*#071[aA]33\s*[;}]', css):
+        raise ValueError('authn: missing navy --fpt-auth-brand declaration')
+    if not re.search(r'\.fpt-auth-visual(?=[,\s{])[^{}]*\{[^{}]*background(?:-color)?\s*:\s*'
+                     r'var\(\s*--fpt-auth-brand\s*\)', css):
+        raise ValueError('authn: missing branded .fpt-auth-visual background')
+    if not re.search(r'\.fpt-sso-provider(?=[,\s{])[^{}]*\{', css):
+        raise ValueError('authn: missing SSO provider styles')
+    remaining = {'FPT Polytechnic', 'fpt-polytechnic-logo-white.png'}
+    for path in folder.rglob('*.js'):
+        data = path.read_bytes()
+        remaining = {value for value in remaining if value.encode() not in data}
+        if not remaining:
+            break
+    if remaining:
+        raise ValueError(f'authn: missing branding in JS: {sorted(remaining)}')
 
 
 def verify(root, app):
@@ -44,6 +66,8 @@ def verify(root, app):
         scripts += kind == 'js'
     if not scripts:
         raise ValueError(f'{app}: no local script entrypoint')
+    if app == 'authn':
+        verify_authn(folder)
     print(f'{app}: local entrypoint assets PASS')
 
 

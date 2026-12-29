@@ -15,6 +15,7 @@ log "Checking shell/Python syntax"
 for script in \
   scripts/fpt-ui-setup.sh \
   scripts/fpt-ui-build.sh \
+  scripts/fpt-ui-verify-mfe.sh \
   scripts/fpt-ui-clean-openedx-rebuild.sh \
   scripts/fpt-ui-openedx-overlay.sh \
   scripts/fpt-ui-smoke.sh \

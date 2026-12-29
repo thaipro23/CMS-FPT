@@ -32,3 +32,31 @@ class TestMfeAssetGuard(unittest.TestCase):
             html.write_text('<script src="/other/app.js"></script>')
             with self.assertRaises(ValueError):
                 MODULE.verify(root, 'learning')
+
+    def test_compiled_authn(self):
+        """Check the source contract and reject missing or stale production CSS."""
+        patch = Path(__file__).resolve().parents[1] / 'fpt_indigo_ui/patches/authn.patch'
+        styles = patch.read_text().split('scss += String.raw`', 1)[1].split('`;', 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            js = folder / 'app.js'
+            js.write_text('FPT Polytechnic fpt-polytechnic-logo-white.png')
+            css = folder / 'app.css'
+            css.write_text(styles)
+            MODULE.verify_authn(folder)
+            compact = (':root{--fpt-auth-brand:#071a33}.fpt-auth-panel,.fpt-auth-visual{'
+                       'background:var(--fpt-auth-brand)!important}.fpt-sso-provider{display:flex}')
+            css.write_text(compact)
+            MODULE.verify_authn(folder)
+            (folder / 'app.css.map').write_text(compact)
+            for broken in ('', '/*' + compact + '*/', compact.replace('#071a33', '#ffffff'),
+                           compact.replace('var(--fpt-auth-brand)', 'none'),
+                           compact.replace('.fpt-auth-visual', '.fpt-auth-wedge'),
+                           compact.replace('.fpt-sso-provider', '.other')):
+                css.write_text(broken)
+                with self.assertRaises(ValueError):
+                    MODULE.verify_authn(folder)
+            css.write_text(compact)
+            js.write_text('FPT Polytechnic')
+            with self.assertRaises(ValueError):
+                MODULE.verify_authn(folder)
