@@ -1,5 +1,7 @@
 # CMS-FPT — bản đồ mã nguồn
 
+**29/12/2026 · Unit Reset 0.4.21** · [Re-run Quiz và Final Test](openedx_unit_reset/openedx_unit_reset/rerun.py) được đăng ký trong [apps.py](openedx_unit_reset/openedx_unit_reset/apps.py).
+
 **28/12/2026 (VN) · Ulmo.5** · Kiểm tra image MFE đã build bằng `bash scripts/fpt-ui-verify-mfe.sh "$MFE_IMAGE"`. Quy tắc kiểm tra JS, CSS và tài nguyên nằm ở `scripts/fpt-verify-mfe-assets.py`.
 
 **28/12/2026 (VN) · build/production-ulmo** · [Chặn tự đăng ký LMS và Studio](docs/ULMO5_FPT_CANDIDATE.md#public-registration). Cấu hình production trong `lms/envs/production.py` và `cms/envs/production.py`, kiểm tra tại `openedx/core/djangoapps/user_authn/views/register.py` trước khi xử lý biểu mẫu.
