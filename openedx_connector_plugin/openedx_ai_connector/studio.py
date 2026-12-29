@@ -61,7 +61,7 @@ def _connector_package_version() -> str:
     try:
         return importlib_metadata.version('openedx-ai-connector')
     except Exception:
-        return '0.1.21-source'
+        return '0.1.22-source'
 
 
 class LibraryOrganizationMissingError(RuntimeError):

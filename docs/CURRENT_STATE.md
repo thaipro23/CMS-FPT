@@ -1,5 +1,7 @@
 # CMS-FPT — snapshot nguồn
 
+**29/12/2026 (VN) · perf/ulmo-quiz-final-grade-recovery → build/production-ulmo** · Tích hợp [Connector 0.1.22](FPT_CMS_QUIZ_PERFORMANCE.md) trên nền `46040e0279`. Giữ kiểm tra image của #10. Đã chạy 73 kiểm thử Connector với dữ liệu mô phỏng và kiểm tra cú pháp build. Chưa đo trên lớp thật hay triển khai image. Kiểm tra điểm tổng hợp, phần thiếu, reset, điểm 0 và thời gian truy vấn trên lớp thử trước rollout.
+
 **28/12/2026 (VN) · Ulmo.5** · Kiểm tra image MFE đã build bằng `bash scripts/fpt-ui-verify-mfe.sh "$MFE_IMAGE"`. Quy tắc kiểm tra JS, CSS và tài nguyên nằm ở `scripts/fpt-verify-mfe-assets.py`.
 
 Nền 0e9d5bee41. Thay hai dấu hiệu CSS đã lỗi thời bằng màu nền, bố cục và nút SSO thực tế trong authn.patch. Kiểm tra tệp đóng gói, bỏ qua source map. Đã chạy unittest, ShellCheck và thử quy trình với Docker mô phỏng. Chưa kiểm tra image thật hoặc trình duyệt. Không thay đổi mã chạy của MFE, dữ liệu hay cấu hình cluster. Cần kiểm tra đúng tag và UAT trước khi push.
